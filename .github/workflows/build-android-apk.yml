@@ -1,0 +1,63 @@
+name: Build Android TV APK (Mi Box 3)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies and build web app
+        run: |
+          npm install
+          npm run build
+
+      - name: Wrap with Capacitor 7 for Android TV
+        run: |
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap add android
+          node android-tv-patch/patch-android-tv.mjs
+          npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../Nexora-Studio-TV-AndroidTV.apk
+
+      - name: Upload Nexora Studio TV APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-studio-tv-android-tv-apk
+          path: Nexora-Studio-TV-AndroidTV.apk
+
+      - name: Publish GitHub Release with direct APK download
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          gh release create "$TAG" Nexora-Studio-TV-AndroidTV.apk \
+            --title "Nexora Studio TV $TAG (Android TV / Mi Box 3)" \
+            --notes "APK nativo Android TV (Leanback, pantalla siempre encendida, autoplay y soporte HTTP/HTTPS para Azteca 7, Canal 5, Las Estrellas y zona promocional)." \
+            --latest

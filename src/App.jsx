@@ -1,0 +1,841 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Package, SlidersHorizontal, Upload, X } from 'lucide-react';
+import {
+  ACCENT_THEMES,
+  DEFAULT_CONFIG,
+  LAYOUT_OPTIONS,
+  STORAGE_KEY,
+  WALLPAPER_PRESETS,
+  loadConfig,
+  saveConfig,
+} from './data/defaults';
+import { fetchCityWeather } from './lib/weather';
+import { getMediaObjectUrl, getMediaRecord } from './lib/mediaDb';
+import { loadScreenFromDb, saveScreenToDb } from './lib/netlifyDbClient';
+import { importThemePackage } from './lib/themeBundle';
+import TopNexoraBar from './components/TopNexoraBar';
+import EntertainmentPlayer from './components/EntertainmentPlayer';
+import PromoPlayer from './components/PromoPlayer';
+import CommercialTicker from './components/CommercialTicker';
+import NexoraHome from './components/NexoraHome';
+import ClockWidget from './components/ClockWidget';
+import GalleryWidget from './components/GalleryWidget';
+import ControlCenterOverlay from './components/ControlCenterOverlay';
+import StudioModal from './components/studio/StudioModal';
+
+function formatClock(date, use24h) {
+  let hours = date.getHours();
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  if (use24h) {
+    return {
+      main: `${String(hours).padStart(2, '0')}:${minutes}`,
+      period: '',
+      full: `${String(hours).padStart(2, '0')}:${minutes}`,
+    };
+  }
+  const period = hours >= 12 ? 'P. M.' : 'A. M.';
+  hours = hours % 12 || 12;
+  return {
+    main: `${hours}:${minutes}`,
+    period,
+    full: `${hours}:${minutes} ${period}`,
+  };
+}
+
+function getGreeting(date) {
+  const h = date.getHours();
+  if (h < 12) return 'BUENOS DÍAS';
+  if (h < 19) return 'BUENAS TARDES';
+  return 'BUENAS NOCHES';
+}
+
+function formatDateSpanish(date) {
+  const days = ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'];
+  const months = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+  const d = days[date.getDay()];
+  const num = date.getDate();
+  const m = months[date.getMonth()];
+  const y = date.getFullYear();
+  return {
+    long: `${d} ${num} ${m}. ${y}`,
+    short: `${d.slice(0, 3)} ${num} ${m}`,
+  };
+}
+
+export default function App() {
+  const [showFirstRunImport, setShowFirstRunImport] = useState(() => {
+    try {
+      return !localStorage.getItem(STORAGE_KEY);
+    } catch {
+      return false;
+    }
+  });
+  const [firstRunProgress, setFirstRunProgress] = useState('');
+  const [globalToast, setGlobalToast] = useState('');
+  const [config, setConfig] = useState(() => loadConfig());
+  const [now, setNow] = useState(() => new Date());
+  const [weather, setWeather] = useState(null);
+  const [logoSrc, setLogoSrc] = useState('');
+  const [wallpaperMedia, setWallpaperMedia] = useState({ url: '', isVideo: false });
+  const [controlOpen, setControlOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState('');
+  const [takeoverActive, setTakeoverActive] = useState(false);
+  const [takeoverRemaining, setTakeoverRemaining] = useState(0);
+  const [syncStatus, setSyncStatus] = useState('');
+  const [dbStatus, setDbStatus] = useState({ busy: false, message: '', screens: [] });
+
+  // Persist config automatically in localStorage
+  useEffect(() => {
+    saveConfig(config);
+  }, [config]);
+
+  // Apply Nexora accent CSS variables & performance class
+  useEffect(() => {
+    const theme = ACCENT_THEMES[config.accent] || ACCENT_THEMES.cyan;
+    document.documentElement.style.setProperty('--nexora-accent', theme.hex);
+    document.documentElement.style.setProperty('--nexora-accent-rgb', theme.rgb);
+    document.body.classList.toggle('perf-mode', Boolean(config.performanceMode));
+  }, [config.accent, config.performanceMode]);
+
+  // Live clock tick (1s for smooth seconds & analog widget)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Live weather fetch
+  useEffect(() => {
+    let active = true;
+    fetchCityWeather(config.city).then((data) => {
+      if (active) setWeather(data);
+    });
+    const refresh = setInterval(() => {
+      fetchCityWeather(config.city).then((data) => {
+        if (active) setWeather(data);
+      });
+    }, 25 * 60 * 1000);
+    return () => {
+      active = false;
+      clearInterval(refresh);
+    };
+  }, [config.city]);
+
+  // Resolve local business logo from IndexedDB
+  useEffect(() => {
+    let active = true;
+    async function resolveLogo() {
+      if (config.logoMediaId) {
+        const objUrl = await getMediaObjectUrl(config.logoMediaId);
+        if (active) setLogoSrc(objUrl || '');
+      } else {
+        setLogoSrc(config.logoUrl || '');
+      }
+    }
+    resolveLogo();
+    return () => {
+      active = false;
+    };
+  }, [config.logoMediaId, config.logoUrl]);
+
+  // Resolve custom wallpaper (image or video) from IndexedDB
+  useEffect(() => {
+    let active = true;
+    async function resolveWallpaper() {
+      if (config.customWallpaperMediaId) {
+        const rec = await getMediaRecord(config.customWallpaperMediaId);
+        const objUrl = await getMediaObjectUrl(config.customWallpaperMediaId);
+        if (active) {
+          setWallpaperMedia({
+            url: objUrl || '',
+            isVideo: Boolean(rec?.mime?.startsWith('video/')),
+          });
+        }
+      } else if (config.customWallpaperUrl) {
+        setWallpaperMedia({
+          url: config.customWallpaperUrl,
+          isVideo: /\.(mp4|webm)(\?|$)/i.test(config.customWallpaperUrl),
+        });
+      } else {
+        setWallpaperMedia({ url: '', isVideo: false });
+      }
+    }
+    resolveWallpaper();
+    return () => {
+      active = false;
+    };
+  }, [config.customWallpaperMediaId, config.customWallpaperUrl]);
+
+  // Scheduled Fullscreen Promo Takeover
+  const triggerTakeover = useCallback(() => {
+    const secs = Math.max(5, Number(config.takeoverDurationSec) || 25);
+    setTakeoverActive(true);
+    setTakeoverRemaining(secs);
+  }, [config.takeoverDurationSec]);
+
+  useEffect(() => {
+    if (!takeoverActive) return;
+    const tick = setInterval(() => {
+      setTakeoverRemaining((prev) => {
+        if (prev <= 1) {
+          setTakeoverActive(false);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [takeoverActive]);
+
+  useEffect(() => {
+    if (!config.takeoverEnabled) return;
+    if (config.layout === 'promo-only' || config.layout === 'nexora-home') return;
+    const intervalMs = Math.max(1, Number(config.takeoverIntervalMin) || 10) * 60 * 1000;
+    const timer = setInterval(() => {
+      triggerTakeover();
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [config.takeoverEnabled, config.takeoverIntervalMin, config.layout, triggerTakeover]);
+
+  // Remote Cloud JSON Config Sync (for updating screen without PC)
+  const syncRemoteNow = useCallback(async () => {
+    const targetUrl = (config.remoteSyncUrl || '').trim();
+    if (!targetUrl) {
+      setSyncStatus('Ingresa una URL de archivo JSON primero.');
+      return;
+    }
+    setSyncStatus('Sincronizando configuración remota...');
+    try {
+      const res = await fetch(targetUrl, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const remoteData = await res.json();
+      setConfig((prev) => ({
+        ...DEFAULT_CONFIG,
+        ...prev,
+        ...remoteData,
+        remoteSyncUrl: targetUrl,
+      }));
+      setSyncStatus(`Sincronizado a las ${new Date().toLocaleTimeString()}`);
+    } catch {
+      setSyncStatus('No se pudo leer la URL JSON (verifica que sea pública y permita CORS).');
+    }
+  }, [config.remoteSyncUrl]);
+
+  useEffect(() => {
+    if (!config.remoteSyncUrl || !config.remoteSyncIntervalMin) return;
+    const ms = Math.max(1, config.remoteSyncIntervalMin) * 60 * 1000;
+    const id = setInterval(syncRemoteNow, ms);
+    return () => clearInterval(id);
+  }, [config.remoteSyncUrl, config.remoteSyncIntervalMin, syncRemoteNow]);
+
+  // Netlify Database (Postgres) Load & Save handlers
+  const handleLoadFromDb = useCallback(
+    async (overrideSlug) => {
+      const targetSlug = (overrideSlug ?? config.screenSlug ?? 'principal').trim() || 'principal';
+      setDbStatus((prev) => ({ ...prev, busy: true, message: `Cargando "${targetSlug}" desde Netlify Database...` }));
+      try {
+        const res = await loadScreenFromDb(targetSlug);
+        setConfig((prev) => {
+          const localOnlyChannels = prev.channels.filter((c) => Boolean(c.mediaId));
+          const localOnlyPromos = prev.promos.filter((p) => Boolean(p.mediaId));
+          return {
+            ...DEFAULT_CONFIG,
+            ...prev,
+            ...res.config,
+            screenSlug: res.slug,
+            logoMediaId: prev.logoMediaId,
+            customWallpaperMediaId: prev.customWallpaperMediaId,
+            channels:
+              res.config.channels.length > 0 || localOnlyChannels.length > 0
+                ? [...localOnlyChannels, ...res.config.channels]
+                : prev.channels,
+            promos: [...localOnlyPromos, ...res.config.promos],
+          };
+        });
+        setDbStatus({
+          busy: false,
+          message: `Pantalla "${res.slug}" cargada desde Postgres (${new Date().toLocaleTimeString()}).`,
+          screens: res.availableScreens || [],
+        });
+      } catch (err) {
+        setDbStatus((prev) => ({
+          ...prev,
+          busy: false,
+          message: err?.message || 'No se pudo conectar a /api/db/screen (disponible en Netlify o netlify dev).',
+        }));
+      }
+    },
+    [config.screenSlug]
+  );
+
+  const handleSaveToDb = useCallback(async () => {
+    const targetSlug = (config.screenSlug || 'principal').trim() || 'principal';
+    setDbStatus((prev) => ({ ...prev, busy: true, message: `Guardando "${targetSlug}" en Netlify Database...` }));
+    try {
+      const res = await saveScreenToDb(targetSlug, config);
+      const localNote =
+        res.skippedLocalMedia > 0
+          ? ` (${res.skippedLocalMedia} archivo(s) local(es) permanecen en IndexedDB del dispositivo)`
+          : '';
+      setDbStatus((prev) => ({
+        ...prev,
+        busy: false,
+        message: `Guardado en Postgres: ${res.savedChannels} fuentes y ${res.savedPromos} promos${localNote}.`,
+      }));
+    } catch (err) {
+      setDbStatus((prev) => ({
+        ...prev,
+        busy: false,
+        message: err?.message || 'No se pudo guardar en /api/db/screen (disponible en Netlify o netlify dev).',
+      }));
+    }
+  }, [config]);
+
+  // Support opening a named screen via URL query (?screen=barra) & optional DB auto-sync
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const screenParam = params.get('screen');
+    if (screenParam && screenParam.trim()) {
+      handleLoadFromDb(screenParam.trim());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!config.dbAutoSyncMin) return;
+    const ms = Math.max(1, Number(config.dbAutoSyncMin)) * 60 * 1000;
+    const id = setInterval(() => handleLoadFromDb(), ms);
+    return () => clearInterval(id);
+  }, [config.dbAutoSyncMin, handleLoadFromDb]);
+
+  // Active channel selection & prev/next switching
+  const activeChannel = useMemo(() => {
+    return (
+      config.channels.find((c) => c.id === config.activeChannelId) ||
+      config.channels[0] ||
+      null
+    );
+  }, [config.channels, config.activeChannelId]);
+
+  const stepChannel = useCallback(
+    (delta) => {
+      if (config.channels.length <= 1) return;
+      const idx = config.channels.findIndex((c) => c.id === activeChannel?.id);
+      const safeIdx = idx < 0 ? 0 : idx;
+      const nextIdx = (safeIdx + delta + config.channels.length) % config.channels.length;
+      setConfig((prev) => ({ ...prev, activeChannelId: prev.channels[nextIdx].id }));
+    },
+    [config.channels, activeChannel?.id]
+  );
+
+  const cycleLayout = useCallback(() => {
+    setConfig((prev) => {
+      const idx = LAYOUT_OPTIONS.findIndex((l) => l.id === prev.layout);
+      const next = LAYOUT_OPTIONS[(idx + 1) % LAYOUT_OPTIONS.length];
+      return { ...prev, layout: next.id };
+    });
+  }, []);
+
+  const cycleAudio = useCallback(() => {
+    setConfig((prev) => {
+      const order = ['tv', 'promo', 'muted'];
+      const next = order[(order.indexOf(prev.audioMode) + 1) % order.length];
+      return { ...prev, audioMode: next };
+    });
+  }, []);
+
+  const handleFirstRunThemeImport = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFirstRunProgress('Importando tema completo...');
+    try {
+      const res = await importThemePackage(file, setFirstRunProgress);
+      setConfig(res.config);
+      setShowFirstRunImport(false);
+      setFirstRunProgress('');
+      setGlobalToast(
+        `Tema "${res.themeName}" aplicado (${res.restoredMediaCount} archivo(s) restaurados).`
+      );
+      setTimeout(() => setGlobalToast(''), 5000);
+    } catch (err) {
+      setFirstRunProgress(err?.message || 'No se pudo leer el archivo de tema.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  // Android TV Remote / Keyboard Global Shortcuts
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+
+      if (e.key === 'Escape') {
+        if (studioTab) setStudioTab('');
+        else if (controlOpen) setControlOpen(false);
+        else if (takeoverActive) setTakeoverActive(false);
+        return;
+      }
+
+      if (typing || studioTab) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'c' || e.key === 'ContextMenu') {
+        e.preventDefault();
+        setControlOpen((v) => !v);
+      } else if (key === 'l') {
+        e.preventDefault();
+        cycleLayout();
+      } else if (key === 'm') {
+        e.preventDefault();
+        cycleAudio();
+      } else if (key === 'p') {
+        e.preventDefault();
+        if (takeoverActive) setTakeoverActive(false);
+        else triggerTakeover();
+      } else if (e.key === 'PageUp' || e.key === 'ChannelUp') {
+        e.preventDefault();
+        stepChannel(1);
+      } else if (e.key === 'PageDown' || e.key === 'ChannelDown') {
+        e.preventDefault();
+        stepChannel(-1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [studioTab, controlOpen, takeoverActive, cycleLayout, cycleAudio, stepChannel, triggerTakeover]);
+
+  const clock = formatClock(now, config.clock24h);
+  const dateFmt = formatDateSpanish(now);
+  const greeting = getGreeting(now);
+  const wallpaperPreset =
+    WALLPAPER_PRESETS.find((w) => w.id === config.wallpaperId) || WALLPAPER_PRESETS[0];
+
+  const effectiveLayout = takeoverActive ? 'promo-only' : config.layout;
+  const tvMuted = config.audioMode !== 'tv' || effectiveLayout === 'promo-only';
+  const promoMuted = config.audioMode !== 'promo';
+
+  const pipPositionClass =
+    config.pipCorner === 'top-right'
+      ? 'top-4 right-4'
+      : config.pipCorner === 'bottom-left'
+        ? 'bottom-16 left-4'
+        : 'bottom-16 right-4';
+
+  const splitTvPct = Math.min(78, Math.max(55, Number(config.splitRatio) || 68));
+  const splitPromoPct = 100 - splitTvPct;
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-[#070b14] text-white">
+      {/* Global Backdrop Layer (Preset Gradient or Custom Uploaded Image/Video) */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        {wallpaperMedia.url ? (
+          wallpaperMedia.isVideo ? (
+            <video
+              src={wallpaperMedia.url}
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="h-full w-full object-cover opacity-55"
+            />
+          ) : (
+            <img
+              src={wallpaperMedia.url}
+              alt=""
+              className="nexora-ambient-motion h-full w-full object-cover opacity-55"
+            />
+          )
+        ) : (
+          <div
+            className="nexora-ambient-motion h-full w-full"
+            style={{ background: wallpaperPreset.css }}
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/55" />
+      </div>
+
+      {/* Main Content Stage */}
+      <div className="relative z-10 flex h-full w-full flex-col">
+        {effectiveLayout === 'nexora-home' ? (
+          <NexoraHome
+            config={config}
+            clockMain={clock.main}
+            clockPeriod={clock.period}
+            greeting={greeting}
+            dateLong={dateFmt.long}
+            weather={weather}
+            logoSrc={logoSrc}
+            onSelectLayout={(layoutId) => setConfig((prev) => ({ ...prev, layout: layoutId }))}
+            onSelectChannelAndSplit={(channelId) =>
+              setConfig((prev) => ({
+                ...prev,
+                activeChannelId: channelId,
+                layout: prev.layout === 'nexora-home' ? 'l-bar' : prev.layout,
+              }))
+            }
+            onOpenControlCenter={() => setControlOpen(true)}
+            onOpenTab={(tab) => setStudioTab(tab)}
+          />
+        ) : (
+          <div className="flex h-full w-full flex-col gap-2.5 p-2.5 md:p-3.5">
+            {/* Compact Top Nexora Bar */}
+            {config.showTopBar && (
+              <TopNexoraBar
+                businessName={config.businessName}
+                logoSrc={logoSrc}
+                clockText={clock.full}
+                dateShort={dateFmt.short}
+                weather={weather}
+                wifiName={config.wifiName}
+                layout={config.layout}
+                audioMode={config.audioMode}
+                takeoverActive={takeoverActive}
+                onCycleLayout={cycleLayout}
+                onCycleAudio={cycleAudio}
+                onTriggerTakeover={() =>
+                  takeoverActive ? setTakeoverActive(false) : triggerTakeover()
+                }
+                onOpenControlCenter={() => setControlOpen(true)}
+              />
+            )}
+
+            {/* Floating Settings Button when Top Bar is Hidden */}
+            {!config.showTopBar && (
+              <button
+                type="button"
+                onClick={() => setControlOpen(true)}
+                className="fixed top-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full nexora-glass px-3.5 py-2 text-xs font-bold text-white opacity-60 hover:opacity-100 transition"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-cyan-300" />
+                <span>Ajustes</span>
+              </button>
+            )}
+
+            {/* Takeover Countdown Chip */}
+            {takeoverActive && (
+              <div className="fixed bottom-16 left-1/2 z-30 -translate-x-1/2 flex items-center gap-3 rounded-full bg-amber-400 px-4 py-1.5 text-xs font-bold text-slate-950 shadow-xl">
+                <span>PROMOCIONAL DESTACADO · Volviendo a TV en {takeoverRemaining}s</span>
+                <button
+                  type="button"
+                  onClick={() => setTakeoverActive(false)}
+                  className="rounded-full bg-slate-950/20 px-2.5 py-0.5 text-[11px] hover:bg-slate-950/35"
+                >
+                  Volver ahora
+                </button>
+              </div>
+            )}
+
+            {/* Dynamic Split / L-Bar / PiP / Fullscreen Stage */}
+            <main className="relative flex flex-1 min-h-0 gap-2.5">
+              {/* L-BAR & SPLIT-RIGHT (TV Left + Promo Right) */}
+              {(effectiveLayout === 'l-bar' || effectiveLayout === 'split-right') && (
+                <>
+                  <section
+                    className="h-full min-w-0"
+                    style={{ width: `${splitTvPct}%` }}
+                  >
+                    <EntertainmentPlayer
+                      channel={activeChannel}
+                      muted={tvMuted}
+                      onToggleAudio={cycleAudio}
+                      onPrevChannel={() => stepChannel(-1)}
+                      onNextChannel={() => stepChannel(1)}
+                      onOpenSources={() => setStudioTab('sources')}
+                      performanceMode={config.performanceMode}
+                      logoSrc={logoSrc}
+                      logoOverlayEnabled={config.logoOverlayEnabled}
+                      logoOverlayPosition={config.logoOverlayPosition}
+                      logoSizePx={config.logoSizePx}
+                      logoOpacity={config.logoOpacity}
+                    />
+                  </section>
+                  <aside
+                    className="h-full min-w-0"
+                    style={{ width: `${splitPromoPct}%` }}
+                  >
+                    <PromoPlayer
+                      promos={config.promos}
+                      businessName={config.businessName}
+                      wifiName={config.wifiName}
+                      wifiPassword={config.wifiPassword}
+                      logoSrc={logoSrc}
+                      muted={promoMuted}
+                      onOpenPromoManager={() => setStudioTab('promos')}
+                      onToggleFullscreenPromo={triggerTakeover}
+                      onTogglePromoAudio={() =>
+                        setConfig((p) => ({
+                          ...p,
+                          audioMode: p.audioMode === 'promo' ? 'tv' : 'promo',
+                        }))
+                      }
+                    />
+                  </aside>
+                </>
+              )}
+
+              {/* SPLIT-LEFT (Promo Left + TV Right) */}
+              {effectiveLayout === 'split-left' && (
+                <>
+                  <aside
+                    className="h-full min-w-0"
+                    style={{ width: `${splitPromoPct}%` }}
+                  >
+                    <PromoPlayer
+                      promos={config.promos}
+                      businessName={config.businessName}
+                      wifiName={config.wifiName}
+                      wifiPassword={config.wifiPassword}
+                      logoSrc={logoSrc}
+                      muted={promoMuted}
+                      onOpenPromoManager={() => setStudioTab('promos')}
+                      onToggleFullscreenPromo={triggerTakeover}
+                      onTogglePromoAudio={() =>
+                        setConfig((p) => ({
+                          ...p,
+                          audioMode: p.audioMode === 'promo' ? 'tv' : 'promo',
+                        }))
+                      }
+                    />
+                  </aside>
+                  <section
+                    className="h-full min-w-0"
+                    style={{ width: `${splitTvPct}%` }}
+                  >
+                    <EntertainmentPlayer
+                      channel={activeChannel}
+                      muted={tvMuted}
+                      onToggleAudio={cycleAudio}
+                      onPrevChannel={() => stepChannel(-1)}
+                      onNextChannel={() => stepChannel(1)}
+                      onOpenSources={() => setStudioTab('sources')}
+                      performanceMode={config.performanceMode}
+                      logoSrc={logoSrc}
+                      logoOverlayEnabled={config.logoOverlayEnabled}
+                      logoOverlayPosition={config.logoOverlayPosition}
+                      logoSizePx={config.logoSizePx}
+                      logoOpacity={config.logoOpacity}
+                    />
+                  </section>
+                </>
+              )}
+
+              {/* PICTURE-IN-PICTURE (TV Full + Floating Promo Overlay) */}
+              {effectiveLayout === 'pip' && (
+                <section className="relative h-full w-full">
+                  <EntertainmentPlayer
+                    channel={activeChannel}
+                    muted={tvMuted}
+                    onToggleAudio={cycleAudio}
+                    onPrevChannel={() => stepChannel(-1)}
+                    onNextChannel={() => stepChannel(1)}
+                    onOpenSources={() => setStudioTab('sources')}
+                    performanceMode={config.performanceMode}
+                    logoSrc={logoSrc}
+                    logoOverlayEnabled={config.logoOverlayEnabled}
+                    logoOverlayPosition={config.logoOverlayPosition}
+                    logoSizePx={config.logoSizePx}
+                    logoOpacity={config.logoOpacity}
+                  />
+                  <div
+                    className={`absolute z-20 h-[36%] w-[26%] min-h-[190px] min-w-[260px] max-w-[380px] shadow-2xl shadow-black/80 ${pipPositionClass}`}
+                  >
+                    <PromoPlayer
+                      promos={config.promos}
+                      businessName={config.businessName}
+                      wifiName={config.wifiName}
+                      wifiPassword={config.wifiPassword}
+                      logoSrc={logoSrc}
+                      muted={promoMuted}
+                      compact
+                      onOpenPromoManager={() => setStudioTab('promos')}
+                      onToggleFullscreenPromo={triggerTakeover}
+                      onTogglePromoAudio={() =>
+                        setConfig((p) => ({
+                          ...p,
+                          audioMode: p.audioMode === 'promo' ? 'tv' : 'promo',
+                        }))
+                      }
+                    />
+                  </div>
+                </section>
+              )}
+
+              {/* TV ONLY */}
+              {effectiveLayout === 'tv-only' && (
+                <section className="h-full w-full">
+                  <EntertainmentPlayer
+                    channel={activeChannel}
+                    muted={tvMuted}
+                    onToggleAudio={cycleAudio}
+                    onPrevChannel={() => stepChannel(-1)}
+                    onNextChannel={() => stepChannel(1)}
+                    onOpenSources={() => setStudioTab('sources')}
+                    performanceMode={config.performanceMode}
+                    logoSrc={logoSrc}
+                    logoOverlayEnabled={config.logoOverlayEnabled}
+                    logoOverlayPosition={config.logoOverlayPosition}
+                    logoSizePx={config.logoSizePx}
+                    logoOpacity={config.logoOpacity}
+                  />
+                </section>
+              )}
+
+              {/* PROMO ONLY / SCHEDULED TAKEOVER */}
+              {effectiveLayout === 'promo-only' && (
+                <section className="h-full w-full">
+                  <PromoPlayer
+                    promos={config.promos}
+                    businessName={config.businessName}
+                    wifiName={config.wifiName}
+                    wifiPassword={config.wifiPassword}
+                    logoSrc={logoSrc}
+                    muted={takeoverActive ? false : promoMuted}
+                    isFullscreen
+                    onOpenPromoManager={() => setStudioTab('promos')}
+                    onToggleFullscreenPromo={() => {
+                      if (takeoverActive) setTakeoverActive(false);
+                      else setConfig((p) => ({ ...p, layout: 'l-bar' }));
+                    }}
+                    onTogglePromoAudio={cycleAudio}
+                  />
+                </section>
+              )}
+            </main>
+
+            {/* Commercial Ticker Bar (shown in L-Bar or whenever enabled outside TV-only) */}
+            {(effectiveLayout === 'l-bar' ||
+              (config.showTicker && effectiveLayout !== 'tv-only')) && (
+              <CommercialTicker
+                messages={config.tickerMessages}
+                businessName={config.businessName}
+                wifiName={config.wifiName}
+                speedSec={config.tickerSpeed}
+                fontId={config.tickerFont}
+                bold={config.tickerBold !== false}
+                textSize={config.tickerSize}
+                showClock={config.tickerShowClock !== false}
+                clockText={clock.full}
+              />
+            )}
+
+            {/* Floating Clock Widget (6 designs) & Transparent Gallery Widget */}
+            <ClockWidget
+              enabled={Boolean(config.clockWidgetEnabled)}
+              styleId={config.clockWidgetStyle}
+              position={config.clockWidgetPosition}
+              size={config.clockWidgetSize}
+              opacity={config.clockWidgetOpacity}
+              showSeconds={config.clockWidgetShowSeconds !== false}
+              use24h={config.clock24h}
+              now={now}
+              dateShort={dateFmt.short}
+            />
+            <GalleryWidget
+              enabled={Boolean(config.galleryWidgetEnabled)}
+              items={config.galleryItems}
+              position={config.galleryWidgetPosition}
+              sizePx={config.galleryWidgetSizePx}
+              opacity={config.galleryWidgetOpacity}
+              durationSec={config.galleryWidgetDurationSec}
+              transition={config.galleryWidgetTransition}
+              transparentBg={config.galleryWidgetTransparentBg !== false}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Global Toast Notification */}
+      {globalToast && (
+        <div className="fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full bg-emerald-400 px-5 py-2 text-xs font-extrabold text-slate-950 shadow-2xl">
+          {globalToast}
+        </div>
+      )}
+
+      {/* First-Run Welcome Import Banner (shown on brand-new TV / screen with no saved theme yet) */}
+      {showFirstRunImport && !studioTab && !controlOpen && (
+        <div className="fixed bottom-16 left-1/2 z-40 w-[92%] max-w-2xl -translate-x-1/2 rounded-2xl nexora-glass border-cyan-400/50 p-4 shadow-2xl shadow-black/80">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/20 text-cyan-300">
+                <Package className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-white">
+                  ¿Pantalla nueva? Importa tu tema guardado
+                </p>
+                <p className="text-xs text-slate-300/85">
+                  {firstRunProgress ||
+                    'Carga tu archivo .nexora.json para restaurar logo, galería, videos, reloj, cintillo y canales al instante.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-cyan-300 transition">
+                <Upload className="h-3.5 w-3.5" />
+                <span>Importar Tema</span>
+                <input
+                  type="file"
+                  accept=".json,.nexora,.nexora.json"
+                  onChange={handleFirstRunThemeImport}
+                  className="hidden"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowFirstRunImport(false)}
+                title="Continuar con el diseño inicial"
+                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/20 transition"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Ahora no</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Nexora Control Center Overlay (Right-side 2-column quick panel) */}
+      <ControlCenterOverlay
+        open={controlOpen && !studioTab}
+        config={config}
+        onClose={() => setControlOpen(false)}
+        onOpenStudioTab={(tab) => {
+          setControlOpen(false);
+          setStudioTab(tab);
+        }}
+        onJumpNexoraHome={() => setConfig((prev) => ({ ...prev, layout: 'nexora-home' }))}
+        onToggleFullscreenTakeover={() =>
+          takeoverActive ? setTakeoverActive(false) : triggerTakeover()
+        }
+      />
+
+      {/* Full Studio Configuration Modal */}
+      <StudioModal
+        openTab={studioTab}
+        config={config}
+        onChange={setConfig}
+        onSelectTab={setStudioTab}
+        onClose={() => setStudioTab('')}
+        onPlayChannel={(channelId) =>
+          setConfig((prev) => ({
+            ...prev,
+            activeChannelId: channelId,
+            layout:
+              prev.layout === 'promo-only' || prev.layout === 'nexora-home'
+                ? 'l-bar'
+                : prev.layout,
+          }))
+        }
+        onTriggerTakeover={triggerTakeover}
+        onSyncRemoteNow={syncRemoteNow}
+        syncStatus={syncStatus}
+        onLoadFromDb={handleLoadFromDb}
+        onSaveToDb={handleSaveToDb}
+        dbStatus={dbStatus}
+        now={now}
+        dateShort={dateFmt.short}
+      />
+    </div>
+  );
+}

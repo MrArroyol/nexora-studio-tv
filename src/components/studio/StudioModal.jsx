@@ -1,0 +1,1182 @@
+import React, { useState } from 'react';
+import {
+  Check,
+  Clock,
+  CloudDownload,
+  Database,
+  Download,
+  HelpCircle,
+  Image as ImageIcon,
+  LayoutGrid,
+  Megaphone,
+  Package,
+  RotateCcw,
+  Sparkles,
+  Tv,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
+import {
+  ACCENT_THEMES,
+  DEFAULT_CONFIG,
+  LAYOUT_OPTIONS,
+  TICKER_FONT_OPTIONS,
+  WALLPAPER_PRESETS,
+} from '../../data/defaults';
+import { deleteMediaFile, formatBytes, saveMediaFile } from '../../lib/mediaDb';
+import {
+  collectReferencedMediaIds,
+  exportThemePackage,
+  importThemePackage,
+} from '../../lib/themeBundle';
+import SourcesEditor from './SourcesEditor';
+import PromosEditor from './PromosEditor';
+import WidgetsEditor from './WidgetsEditor';
+
+const TABS = [
+  { id: 'layouts', label: 'Diseños', icon: LayoutGrid },
+  { id: 'sources', label: 'Fuentes TV', icon: Tv },
+  { id: 'promos', label: 'Promocionales', icon: Megaphone },
+  { id: 'widgets', label: 'Widgets (Reloj y Galería)', icon: Clock },
+  { id: 'brand', label: 'Negocio y Cintillo', icon: Sparkles },
+  { id: 'audio', label: 'Audio y Mi Box', icon: Volume2 },
+  { id: 'wallpapers', label: 'Fondos', icon: ImageIcon },
+  { id: 'sync', label: 'Tema y Respaldo', icon: Package },
+  { id: 'guide', label: 'Guía Mi Box 3', icon: HelpCircle },
+];
+
+export default function StudioModal({
+  openTab,
+  config,
+  onChange,
+  onSelectTab,
+  onClose,
+  onPlayChannel,
+  onTriggerTakeover,
+  onSyncRemoteNow,
+  syncStatus,
+  onLoadFromDb,
+  onSaveToDb,
+  dbStatus,
+  now,
+  dateShort,
+}) {
+  const [tickerDraft, setTickerDraft] = useState('');
+  const [statusNote, setStatusNote] = useState('');
+  const [themeBusy, setThemeBusy] = useState(false);
+  const [themeProgress, setThemeProgress] = useState('');
+  const [edgeApiResult, setEdgeApiResult] = useState(null);
+  const [edgeApiBusy, setEdgeApiBusy] = useState(false);
+
+  if (!openTab) return null;
+
+  const handleTestEdgeApi = async () => {
+    setEdgeApiBusy(true);
+    try {
+      const res = await fetch('/api/screen?mode=check', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setEdgeApiResult({ ok: true, data });
+      if (data?.geo?.city) {
+        onChange({ ...config, city: data.geo.city });
+        flashNote(`Edge API activa · Ciudad detectada: ${data.geo.city}`);
+      } else {
+        flashNote('Edge API /api/screen respondió correctamente.');
+      }
+    } catch {
+      setEdgeApiResult({
+        ok: false,
+        error: 'Endpoint disponible al desplegar en Netlify o al correr `netlify dev`.',
+      });
+    } finally {
+      setEdgeApiBusy(false);
+    }
+  };
+
+  const flashNote = (msg) => {
+    setStatusNote(msg);
+    setTimeout(() => setStatusNote(''), 4000);
+  };
+
+  const handleLogoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (config.logoMediaId) {
+      await deleteMediaFile(config.logoMediaId).catch(() => {});
+    }
+    const saved = await saveMediaFile(file, 'logo');
+    onChange({ ...config, logoMediaId: saved.id, logoUrl: '' });
+    flashNote('Logo del negocio actualizado.');
+    e.target.value = '';
+  };
+
+  const handleWallpaperUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (config.customWallpaperMediaId) {
+      await deleteMediaFile(config.customWallpaperMediaId).catch(() => {});
+    }
+    const saved = await saveMediaFile(file, 'wallpaper');
+    onChange({ ...config, customWallpaperMediaId: saved.id, customWallpaperUrl: '' });
+    flashNote('Fondo personalizado guardado en memoria local.');
+    e.target.value = '';
+  };
+
+  const handleExportThemePack = async () => {
+    setThemeBusy(true);
+    setThemeProgress('Preparando tema completo...');
+    try {
+      const result = await exportThemePackage(config, setThemeProgress);
+      const summary = `Tema exportado (${result.filename}): ${result.bundledCount} archivo(s) multimedia incluidos (${formatBytes(result.packageBytes)}).`;
+      setThemeProgress(summary);
+      flashNote('Tema completo exportado con todos tus archivos.');
+    } catch (err) {
+      setThemeProgress(err?.message || 'No se pudo exportar el tema completo.');
+      flashNote('Error al exportar el tema.');
+    } finally {
+      setThemeBusy(false);
+    }
+  };
+
+  const handleImportThemePack = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setThemeBusy(true);
+    setThemeProgress('Importando tema...');
+    try {
+      const result = await importThemePackage(file, setThemeProgress);
+      onChange(result.config);
+      const summary = result.isFullBundle
+        ? `Tema "${result.themeName}" importado con éxito (${result.restoredMediaCount} archivo(s) multimedia restaurados).`
+        : `Configuración "${result.themeName}" importada correctamente.`;
+      setThemeProgress(summary);
+      flashNote(summary);
+    } catch (err) {
+      setThemeProgress(err?.message || 'El archivo de tema no es válido.');
+      flashNote('El archivo seleccionado no es válido.');
+    } finally {
+      setThemeBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nexora-tv-config-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    flashNote('Archivo JSON ligero descargado (solo ajustes y enlaces).');
+  };
+
+  const addTickerLine = () => {
+    if (!tickerDraft.trim()) return;
+    onChange({
+      ...config,
+      tickerMessages: [...config.tickerMessages, tickerDraft.trim()],
+    });
+    setTickerDraft('');
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 md:p-6"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl nexora-glass shadow-2xl shadow-black/80"
+      >
+        {/* Top Modal Header */}
+        <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-cyan-300">
+              NEXORA STUDIO · PANEL DE CONFIGURACIÓN
+            </p>
+            <h2 className="text-base font-bold text-white">{config.businessName}</h2>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {statusNote && (
+              <span className="rounded-full bg-cyan-400/20 border border-cyan-400/35 px-3 py-1 text-xs font-medium text-cyan-100">
+                {statusNote}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white text-slate-950 px-4 py-1.5 text-xs font-bold hover:bg-cyan-200 transition"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Volver a TV</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Body: Sidebar + Content */}
+        <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+          {/* Navigation Rail */}
+          <nav className="flex md:w-56 shrink-0 flex-row md:flex-col gap-1 overflow-x-auto md:overflow-y-auto border-b md:border-b-0 md:border-r border-white/10 p-3">
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = openTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onSelectTab(tab.id)}
+                  className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-cyan-400/20 border border-cyan-400/50 text-white'
+                      : 'text-slate-300 hover:bg-white/[0.06] hover:text-white border border-transparent'
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 ${active ? 'text-cyan-300' : 'text-slate-400'}`} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Active Editor Pane */}
+          <div className="flex-1 overflow-y-auto p-5 md:p-6">
+            {/* TAB: LAYOUTS */}
+            {openTab === 'layouts' && (
+              <div className="space-y-6">
+                <div>
+                  <h3 className="text-lg font-bold text-white">Diseños de Pantalla en Vivo</h3>
+                  <p className="text-xs text-slate-400">
+                    Cambia al instante cómo se combinan tu espacio de entretenimiento y tus videos promocionales.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {LAYOUT_OPTIONS.map((opt) => {
+                    const active = config.layout === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChange({ ...config, layout: opt.id })}
+                        className={`flex flex-col items-start rounded-2xl border p-4 text-left transition ${
+                          active
+                            ? 'border-cyan-400 bg-cyan-400/12 shadow-lg shadow-cyan-500/10'
+                            : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.07]'
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between mb-2">
+                          <span className="text-sm font-bold text-white">{opt.name}</span>
+                          {active && (
+                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-cyan-400 text-slate-950">
+                              <Check className="h-3.5 w-3.5 stroke-[3]" />
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-400 leading-relaxed">{opt.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Split Ratio & PiP Corner & Bar Toggles */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                      Proporción Pantalla Dividida (TV vs Promo)
+                    </p>
+                    <div className="flex gap-2">
+                      {[60, 65, 68, 72, 75].map((ratio) => (
+                        <button
+                          key={ratio}
+                          type="button"
+                          onClick={() => onChange({ ...config, splitRatio: ratio })}
+                          className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
+                            config.splitRatio === ratio
+                              ? 'bg-cyan-400 text-slate-950'
+                              : 'bg-white/8 text-slate-200 hover:bg-white/15'
+                          }`}
+                        >
+                          {ratio}/{100 - ratio}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                      Esquina de Ventana Flotante (PiP)
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { id: 'top-right', label: 'Arriba Der.' },
+                        { id: 'bottom-right', label: 'Abajo Der.' },
+                        { id: 'bottom-left', label: 'Abajo Izq.' },
+                      ].map((corner) => (
+                        <button
+                          key={corner.id}
+                          type="button"
+                          onClick={() => onChange({ ...config, pipCorner: corner.id })}
+                          className={`rounded-xl py-2 text-xs font-semibold transition ${
+                            config.pipCorner === corner.id
+                              ? 'bg-cyan-400 text-slate-950'
+                              : 'bg-white/8 text-slate-200 hover:bg-white/15'
+                          }`}
+                        >
+                          {corner.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                  <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={config.showTopBar}
+                      onChange={(e) => onChange({ ...config, showTopBar: e.target.checked })}
+                      className="h-4 w-4 accent-cyan-400"
+                    />
+                    <span>Mostrar barra superior Nexora (reloj, clima y accesos)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={config.showTicker}
+                      onChange={(e) => onChange({ ...config, showTicker: e.target.checked })}
+                      className="h-4 w-4 accent-cyan-400"
+                    />
+                    <span>Mostrar cintillo comercial inferior</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* TAB: ENTERTAINMENT SOURCES */}
+            {openTab === 'sources' && (
+              <SourcesEditor
+                config={config}
+                onChange={onChange}
+                onPlayChannel={(id) => {
+                  onPlayChannel(id);
+                  onClose();
+                }}
+              />
+            )}
+
+            {/* TAB: PROMO MANAGER */}
+            {openTab === 'promos' && (
+              <PromosEditor
+                config={config}
+                onChange={onChange}
+                onTriggerTakeover={() => {
+                  onTriggerTakeover();
+                  onClose();
+                }}
+              />
+            )}
+
+            {/* TAB: WIDGETS (6 CLOCKS & TRANSPARENT GALLERY) */}
+            {openTab === 'widgets' && (
+              <WidgetsEditor
+                config={config}
+                onChange={onChange}
+                now={now || new Date()}
+                dateShort={dateShort || ''}
+              />
+            )}
+
+            {/* TAB: BRAND & COMMERCIAL TICKER */}
+            {openTab === 'brand' && (
+              <div className="space-y-6">
+                <div>
+                  <h3 className="text-lg font-bold text-white">Identidad del Negocio y Cintillo</h3>
+                  <p className="text-xs text-slate-400">
+                    Personaliza nombre, logo, clima, red Wi-Fi de clientes y avisos animados.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Nombre del negocio / pantalla
+                    </label>
+                    <input
+                      type="text"
+                      value={config.businessName}
+                      onChange={(e) => onChange({ ...config, businessName: e.target.value })}
+                      className="mt-1 w-full rounded-xl bg-black/40 border border-white/12 px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Ciudad para el clima en vivo
+                    </label>
+                    <input
+                      type="text"
+                      value={config.city}
+                      onChange={(e) => onChange({ ...config, city: e.target.value })}
+                      placeholder="Ej. Monterrey, Lima, Guadalajara..."
+                      className="mt-1 w-full rounded-xl bg-black/40 border border-white/12 px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Nombre Wi-Fi para clientes
+                    </label>
+                    <input
+                      type="text"
+                      value={config.wifiName}
+                      onChange={(e) => onChange({ ...config, wifiName: e.target.value })}
+                      className="mt-1 w-full rounded-xl bg-black/40 border border-white/12 px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Contraseña Wi-Fi (para tarjeta QR)
+                    </label>
+                    <input
+                      type="text"
+                      value={config.wifiPassword}
+                      onChange={(e) => onChange({ ...config, wifiPassword: e.target.value })}
+                      className="mt-1 w-full rounded-xl bg-black/40 border border-white/12 px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Logo (Large & Transparent Broadcast Watermark Controls) & Accent */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                        Logo Grande y Transparente
+                      </p>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-cyan-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.logoOverlayEnabled !== false}
+                          onChange={(e) =>
+                            onChange({ ...config, logoOverlayEnabled: e.target.checked })
+                          }
+                          className="h-3.5 w-3.5 accent-cyan-400"
+                        />
+                        <span>Sobre el video</span>
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Subir Logo PNG transparente</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleLogoUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      {(config.logoMediaId || config.logoUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => onChange({ ...config, logoMediaId: '', logoUrl: '' })}
+                          className="rounded-xl bg-rose-500/20 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+                        >
+                          Quitar logo
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between text-[11px] text-slate-300">
+                        <span>Tamaño del logo sobre el video</span>
+                        <span className="font-mono text-cyan-200">{config.logoSizePx || 104} px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={48}
+                        max={180}
+                        step={4}
+                        value={config.logoSizePx || 104}
+                        onChange={(e) =>
+                          onChange({ ...config, logoSizePx: Number(e.target.value) })
+                        }
+                        className="w-full accent-cyan-400"
+                      />
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-300">
+                        <span>Transparencia (para no estorbar el video)</span>
+                        <span className="font-mono text-cyan-200">{config.logoOpacity || 62}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={15}
+                        max={100}
+                        step={5}
+                        value={config.logoOpacity || 62}
+                        onChange={(e) =>
+                          onChange({ ...config, logoOpacity: Number(e.target.value) })
+                        }
+                        className="w-full accent-cyan-400"
+                      />
+
+                      <div className="grid grid-cols-4 gap-1.5 pt-1">
+                        {[
+                          { id: 'top-left', label: 'Arriba Izq' },
+                          { id: 'top-right', label: 'Arriba Der' },
+                          { id: 'bottom-left', label: 'Abajo Izq' },
+                          { id: 'bottom-right', label: 'Abajo Der' },
+                        ].map((pos) => (
+                          <button
+                            key={pos.id}
+                            type="button"
+                            onClick={() => onChange({ ...config, logoOverlayPosition: pos.id })}
+                            className={`rounded-lg py-1.5 text-[10px] font-semibold transition ${
+                              (config.logoOverlayPosition || 'top-right') === pos.id
+                                ? 'bg-cyan-400 text-slate-950'
+                                : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                            }`}
+                          >
+                            {pos.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                      Color de Acento Nexora
+                    </p>
+                    <div className="flex flex-wrap gap-2.5">
+                      {Object.entries(ACCENT_THEMES).map(([key, theme]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => onChange({ ...config, accent: key })}
+                          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                            config.accent === key
+                              ? 'border-white bg-white/15 text-white'
+                              : 'border-white/10 bg-black/30 text-slate-300'
+                          }`}
+                        >
+                          <span
+                            className="h-3.5 w-3.5 rounded-full"
+                            style={{ backgroundColor: theme.hex }}
+                          />
+                          <span>{theme.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Ticker Typography, Bold, Clock Option & Messages */}
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                      Cintillo Comercial (Tipografía, Negritas, Reloj y Mensajes)
+                    </p>
+                    <div className="flex items-center gap-2 text-xs text-slate-400">
+                      <span>Velocidad:</span>
+                      <input
+                        type="range"
+                        min={15}
+                        max={65}
+                        value={config.tickerSpeed}
+                        onChange={(e) =>
+                          onChange({ ...config, tickerSpeed: Number(e.target.value) })
+                        }
+                        className="w-24 accent-cyan-400"
+                      />
+                      <span>{config.tickerSpeed}s</span>
+                    </div>
+                  </div>
+
+                  {/* Font Family Selector (6 fonts with real preview) */}
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Tipografía del Cintillo
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {TICKER_FONT_OPTIONS.map((font) => {
+                        const active = (config.tickerFont || 'sans') === font.id;
+                        return (
+                          <button
+                            key={font.id}
+                            type="button"
+                            onClick={() => onChange({ ...config, tickerFont: font.id })}
+                            className={`rounded-xl border px-3 py-2 text-left transition ${
+                              active
+                                ? 'border-cyan-400 bg-cyan-400/15 text-white'
+                                : 'border-white/10 bg-black/30 text-slate-300 hover:bg-white/10'
+                            }`}
+                          >
+                            <p
+                              className={`text-sm truncate ${config.tickerBold !== false ? 'font-bold' : 'font-normal'}`}
+                              style={{ fontFamily: font.family }}
+                            >
+                              {font.name}
+                            </p>
+                            <p className="text-[10px] text-slate-400">Aa Bb 123 · Promo</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Bold, Text Size & Ticker Clock Toggles */}
+                  <div className="flex flex-wrap items-center gap-4 rounded-xl bg-black/30 border border-white/8 px-3.5 py-2.5">
+                    <label className="inline-flex items-center gap-2 text-xs font-bold text-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.tickerBold !== false}
+                        onChange={(e) => onChange({ ...config, tickerBold: e.target.checked })}
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      <span>Negritas (Bold)</span>
+                    </label>
+
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-cyan-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.tickerShowClock !== false}
+                        onChange={(e) => onChange({ ...config, tickerShowClock: e.target.checked })}
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      <span>Incluir reloj en el cintillo</span>
+                    </label>
+
+                    <div className="flex items-center gap-1.5 ml-auto text-xs text-slate-300">
+                      <span>Tamaño:</span>
+                      {[
+                        { id: 'sm', label: 'Chico' },
+                        { id: 'md', label: 'Medio' },
+                        { id: 'lg', label: 'Grande' },
+                      ].map((sz) => (
+                        <button
+                          key={sz.id}
+                          type="button"
+                          onClick={() => onChange({ ...config, tickerSize: sz.id })}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                            (config.tickerSize || 'md') === sz.id
+                              ? 'bg-cyan-400 text-slate-950'
+                              : 'bg-white/10 text-slate-300'
+                          }`}
+                        >
+                          {sz.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={tickerDraft}
+                      onChange={(e) => setTickerDraft(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && addTickerLine()}
+                      placeholder="Escribe un aviso o promoción (ej. Jueves de 2x1 en bebidas)"
+                      className="flex-1 rounded-xl bg-black/40 border border-white/12 px-3.5 py-2 text-xs text-white placeholder-slate-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={addTickerLine}
+                      className="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300"
+                    >
+                      Agregar
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {config.tickerMessages.map((msg, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/8 px-3 py-2 text-xs text-slate-200"
+                      >
+                        <span className="truncate">{msg}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChange({
+                              ...config,
+                              tickerMessages: config.tickerMessages.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="text-rose-300 hover:text-rose-200 text-xs font-bold px-2"
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB: AUDIO & MI BOX PERFORMANCE */}
+            {openTab === 'audio' && (
+              <div className="space-y-6">
+                <div>
+                  <h3 className="text-lg font-bold text-white">Audio y Rendimiento Android TV</h3>
+                  <p className="text-xs text-slate-400">
+                    Controla qué zona reproduce sonido y optimiza la fluidez para tu Xiaomi Mi Box 3 (2 GB RAM).
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Salida de Audio Activa
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {[
+                      {
+                        id: 'tv',
+                        title: 'Audio de Entretenimiento (TV)',
+                        desc: 'El video promocional corre en silencio (recomendado).',
+                      },
+                      {
+                        id: 'promo',
+                        title: 'Audio del Promocional',
+                        desc: 'Escucha tus anuncios mientras la TV corre en silencio.',
+                      },
+                      {
+                        id: 'muted',
+                        title: 'Todo en Silencio',
+                        desc: 'Ideal si tienes música ambiental aparte en el local.',
+                      },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChange({ ...config, audioMode: opt.id })}
+                        className={`rounded-2xl border p-4 text-left transition ${
+                          config.audioMode === opt.id
+                            ? 'border-cyan-400 bg-cyan-400/15'
+                            : 'border-white/10 bg-black/25 hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <p className="text-sm font-bold text-white">{opt.title}</p>
+                        <p className="mt-1 text-xs text-slate-400">{opt.desc}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={config.performanceMode}
+                      onChange={(e) => onChange({ ...config, performanceMode: e.target.checked })}
+                      className="mt-0.5 h-4 w-4 accent-cyan-400"
+                    />
+                    <div>
+                      <p className="text-sm font-bold text-white">
+                        Modo Ligero para Xiaomi Mi Box 3 (Android 9)
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        Desactiva desenfoques pesados (backdrop-blur) y reduce el búfer HLS para que dos videos en pantalla dividida corran sin trabas en 2 GB de RAM.
+                      </p>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-3 cursor-pointer pt-2 border-t border-white/10">
+                    <input
+                      type="checkbox"
+                      checked={config.clock24h}
+                      onChange={(e) => onChange({ ...config, clock24h: e.target.checked })}
+                      className="mt-0.5 h-4 w-4 accent-cyan-400"
+                    />
+                    <div>
+                      <p className="text-sm font-bold text-white">Formato de reloj 24 horas</p>
+                      <p className="text-xs text-slate-400">
+                        Desactivado muestra formato clásico Nexora (ej. 11:24 A. M.).
+                      </p>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* TAB: WALLPAPERS */}
+            {openTab === 'wallpapers' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-lg font-bold text-white">Fondos de Pantalla Nexora</h3>
+                  <p className="text-xs text-slate-400">
+                    Aplica a la Vista Nexora Home y al marco de fondo de las pantallas divididas.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {WALLPAPER_PRESETS.map((wp) => {
+                    const active =
+                      !config.customWallpaperMediaId &&
+                      !config.customWallpaperUrl &&
+                      config.wallpaperId === wp.id;
+                    return (
+                      <button
+                        key={wp.id}
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            ...config,
+                            wallpaperId: wp.id,
+                            customWallpaperMediaId: '',
+                            customWallpaperUrl: '',
+                          })
+                        }
+                        className={`relative h-28 overflow-hidden rounded-2xl border-2 p-3 text-left flex items-end transition ${
+                          active ? 'border-cyan-400 scale-[1.01]' : 'border-white/12 hover:border-white/30'
+                        }`}
+                        style={{ background: wp.css }}
+                      >
+                        <span className="rounded-lg bg-black/55 px-2.5 py-1 text-xs font-bold text-white">
+                          {wp.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Fondo Propio (Imagen o Video Cinematográfico)
+                  </p>
+                  <div className="flex flex-wrap gap-2.5">
+                    <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Subir imagen o video de fondo</span>
+                      <input
+                        type="file"
+                        accept="image/*,video/mp4,video/webm"
+                        onChange={handleWallpaperUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    {(config.customWallpaperMediaId || config.customWallpaperUrl) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            ...config,
+                            customWallpaperMediaId: '',
+                            customWallpaperUrl: '',
+                          })
+                        }
+                        className="rounded-xl bg-rose-500/20 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
+                      >
+                        Quitar fondo propio
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB: THEME PACK EXPORT/IMPORT & CLOUD SYNC */}
+            {openTab === 'sync' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-lg font-bold text-white">Exportar e Importar Tema Completo</h3>
+                  <p className="text-xs text-slate-400">
+                    Empaqueta todos tus elementos subidos (logo transparente, galería PNG, videos/flyers promocionales, reloj, tipografías del cintillo y canales) en un solo archivo portátil para cargarlo en cualquier pantalla nueva.
+                  </p>
+                </div>
+
+                {/* FULL PORTABLE THEME PACKAGE (.nexora.json) */}
+                <div className="rounded-2xl border-2 border-cyan-400/45 bg-gradient-to-br from-cyan-500/12 via-slate-900/80 to-emerald-500/10 p-5 space-y-3.5 shadow-xl shadow-cyan-950/30">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-400/20 text-cyan-300">
+                        <Package className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-white">
+                          Paquete de Tema Completo (.nexora.json)
+                        </p>
+                        <p className="text-[11px] text-cyan-200/85">
+                          Incluye tus {collectReferencedMediaIds(config).length} archivo(s) subidos (logo, galería, fondo y videos) + toda tu configuración
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      disabled={themeBusy}
+                      onClick={handleExportThemePack}
+                      className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-5 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-cyan-300 disabled:opacity-50 transition"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>{themeBusy ? 'Procesando...' : 'Exportar Tema Completo (.nexora.json)'}</span>
+                    </button>
+
+                    <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-emerald-400 px-5 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-300 transition">
+                      <Upload className="h-4 w-4" />
+                      <span>Importar Tema Completo</span>
+                      <input
+                        type="file"
+                        accept=".json,.nexora,.nexora.json"
+                        onChange={handleImportThemePack}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  {themeProgress && (
+                    <p className="rounded-xl bg-black/45 border border-cyan-400/25 px-3.5 py-2 text-xs font-medium text-cyan-100">
+                      {themeProgress}
+                    </p>
+                  )}
+
+                  <p className="text-[11px] text-slate-300/80">
+                    Al abrir una pantalla o TV Box por primera vez, te aparecerá un botón directo para importar este archivo y dejar todo exactamente igual al instante.
+                  </p>
+                </div>
+
+                {/* Quick Lightweight JSON & Factory Reset */}
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    className="inline-flex items-center gap-2 rounded-xl bg-white/10 border border-white/15 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Exportar solo ajustes (JSON ligero)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(structuredClone(DEFAULT_CONFIG));
+                      flashNote('Configuración restaurada a valores iniciales.');
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-rose-500/15 border border-rose-400/30 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Restaurar inicio</span>
+                  </button>
+                </div>
+
+                {/* Netlify Database (Postgres) Multi-Screen Sync Card */}
+                <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/[0.06] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Database className="h-4 w-4 text-emerald-300" />
+                      <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                        Netlify Database · Postgres (/api/db/screen)
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-black/35 border border-white/10 px-2.5 py-0.5 text-[10px] font-mono text-slate-300">
+                      ?screen={config.screenSlug || 'principal'}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-300/85">
+                    Edita tus promos y canales desde tu celular o PC, pulsa <strong>Guardar en Netlify DB</strong> y tu Xiaomi Mi Box 3 cargará los cambios sin tocar el control remoto.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Identificador de pantalla (slug)
+                      </label>
+                      <input
+                        type="text"
+                        value={config.screenSlug || 'principal'}
+                        onChange={(e) =>
+                          onChange({
+                            ...config,
+                            screenSlug: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''),
+                          })
+                        }
+                        placeholder="principal, barra, terraza..."
+                        className="mt-1 w-full rounded-xl bg-black/40 border border-white/12 px-3.5 py-2 text-xs font-mono text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Auto-actualizar Mi Box desde Postgres
+                      </label>
+                      <select
+                        value={config.dbAutoSyncMin || 0}
+                        onChange={(e) =>
+                          onChange({ ...config, dbAutoSyncMin: Number(e.target.value) })
+                        }
+                        className="mt-1 w-full rounded-xl bg-slate-900 border border-white/12 px-3 py-2 text-xs text-white"
+                      >
+                        <option value={0}>Solo manual</option>
+                        <option value={2}>Cada 2 minutos</option>
+                        <option value={5}>Cada 5 minutos</option>
+                        <option value={15}>Cada 15 minutos</option>
+                        <option value={30}>Cada 30 minutos</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      disabled={dbStatus?.busy}
+                      onClick={onSaveToDb}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50"
+                    >
+                      <Database className="h-3.5 w-3.5" />
+                      <span>{dbStatus?.busy ? 'Procesando...' : 'Guardar en Netlify DB'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={dbStatus?.busy}
+                      onClick={() => onLoadFromDb?.()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/12 border border-white/15 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50"
+                    >
+                      <CloudDownload className="h-3.5 w-3.5" />
+                      <span>Cargar desde Netlify DB</span>
+                    </button>
+                  </div>
+
+                  {dbStatus?.screens?.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Pantallas en DB:
+                      </span>
+                      {dbStatus.screens.map((s) => (
+                        <button
+                          key={s.slug}
+                          type="button"
+                          onClick={() => onLoadFromDb?.(s.slug)}
+                          className="rounded-full bg-black/40 border border-white/12 px-2.5 py-0.5 text-[11px] font-mono text-emerald-200 hover:bg-emerald-400/20"
+                        >
+                          {s.slug}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {dbStatus?.message && (
+                    <p className="text-xs font-medium text-emerald-200">{dbStatus.message}</p>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                    Actualización Automática por Enlace JSON (Nube)
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Sube tu archivo JSON exportado a un GitHub Gist o servidor estático, pega la URL directa aquí y la Mi Box 3 actualizará tus canales, cintillo y enlaces promocionales automáticamente.
+                  </p>
+                  <input
+                    type="url"
+                    value={config.remoteSyncUrl}
+                    onChange={(e) => onChange({ ...config, remoteSyncUrl: e.target.value })}
+                    placeholder="https://gist.githubusercontent.com/.../raw/nexora-config.json"
+                    className="w-full rounded-xl bg-black/40 border border-white/12 px-3.5 py-2.5 text-xs text-white placeholder-slate-500"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs text-slate-300">
+                      <span>Auto-revisar cada:</span>
+                      <select
+                        value={config.remoteSyncIntervalMin}
+                        onChange={(e) =>
+                          onChange({ ...config, remoteSyncIntervalMin: Number(e.target.value) })
+                        }
+                        className="rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                      >
+                        <option value={0}>Solo manual</option>
+                        <option value={5}>5 minutos</option>
+                        <option value={15}>15 minutos</option>
+                        <option value={30}>30 minutos</option>
+                        <option value={60}>1 hora</option>
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onSyncRemoteNow}
+                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300"
+                    >
+                      <CloudDownload className="h-4 w-4" />
+                      <span>Sincronizar ahora</span>
+                    </button>
+                  </div>
+                  {syncStatus && <p className="text-xs text-cyan-200">{syncStatus}</p>}
+                </div>
+
+                {/* Built-in Netlify Edge Function JSON API (/api/screen) */}
+                <div className="rounded-2xl border border-cyan-400/25 bg-cyan-400/[0.05] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                        Netlify Edge Function JSON API · /api/screen
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        Endpoint ultrarrápido en el borde de Netlify que devuelve JSON con geolocalización automática, estado y configuración remota.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={edgeApiBusy}
+                      onClick={handleTestEdgeApi}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-50"
+                    >
+                      <CloudDownload className="h-3.5 w-3.5" />
+                      <span>{edgeApiBusy ? 'Consultando...' : 'Probar /api/screen'}</span>
+                    </button>
+                  </div>
+
+                  {edgeApiResult && (
+                    <pre className="max-h-40 overflow-auto rounded-xl bg-black/55 border border-white/10 p-3 text-[11px] font-mono text-cyan-100">
+                      {edgeApiResult.ok
+                        ? JSON.stringify(edgeApiResult.data, null, 2)
+                        : edgeApiResult.error}
+                    </pre>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB: MI BOX 3 GUIDE & SHORTCUTS */}
+            {openTab === 'guide' && (
+              <div className="space-y-4 text-xs leading-relaxed text-slate-300">
+                <h3 className="text-lg font-bold text-white">Guía Rápida para Xiaomi Mi Box 3 (Android 9)</h3>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-2">
+                    <p className="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">
+                      Atajos de Control / Teclado
+                    </p>
+                    <ul className="space-y-1.5">
+                      <li><strong>C</strong> o botón <strong>Ajustes</strong> → Abrir Centro de Control</li>
+                      <li><strong>L</strong> → Cambiar diseño (L-Bar, 70/30, PiP, Solo TV, Nexora Home)</li>
+                      <li><strong>RePág / AvPág</strong> (o Canal +/-) → Cambiar canal de entretenimiento</li>
+                      <li><strong>M</strong> → Alternar audio (TV / Promo / Silencio)</li>
+                      <li><strong>P</strong> → Lanzar video promocional a pantalla completa</li>
+                      <li><strong>ESC</strong> → Cerrar menús y volver a pantalla limpia</li>
+                    </ul>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-2">
+                    <p className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">
+                      Consejos de Rendimiento (Mi Box 3)
+                    </p>
+                    <ul className="space-y-1.5">
+                      <li>1. Usa videos promocionales en <strong>MP4 (H.264, 720p)</strong> para que corran fluidos junto a TV HD.</li>
+                      <li>2. Si notas tirones con dos videos simultáneos, activa el <strong>Modo Ligero Mi Box 3</strong> en Audio y Mi Box.</li>
+                      <li>3. Puedes usar la app <strong>100 % sin PC</strong> publicando la carpeta <code className="text-cyan-200">dist/</code> en Netlify Drop o generando el <strong>APK nativo</strong> con GitHub Actions incluido en el proyecto.</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

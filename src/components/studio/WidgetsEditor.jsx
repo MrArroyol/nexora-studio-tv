@@ -1,0 +1,501 @@
+import React, { useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Clock,
+  Eye,
+  EyeOff,
+  Images,
+  Link2,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { CLOCK_WIDGET_STYLES, GALLERY_TRANSITIONS } from '../../data/defaults';
+import { deleteMediaFile, saveMediaFile } from '../../lib/mediaDb';
+import { ClockDesignPreview } from '../ClockWidget';
+
+const POSITIONS = [
+  { id: 'top-left', label: 'Arriba Izq' },
+  { id: 'top-right', label: 'Arriba Der' },
+  { id: 'bottom-left', label: 'Abajo Izq' },
+  { id: 'bottom-right', label: 'Abajo Der' },
+];
+
+export default function WidgetsEditor({ config, onChange, now, dateShort }) {
+  const [urlInput, setUrlInput] = useState('');
+  const [titleInput, setTitleInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+
+  const showMsg = (msg) => {
+    setFeedback(msg);
+    setTimeout(() => setFeedback(''), 4000);
+  };
+
+  const handleUploadGalleryFiles = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setBusy(true);
+    try {
+      const created = [];
+      for (const file of files) {
+        const saved = await saveMediaFile(file, 'gallery');
+        created.push({
+          id: `gal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          title: file.name.replace(/\.[^.]+$/, ''),
+          mediaId: saved.id,
+          url: '',
+          enabled: true,
+        });
+      }
+      onChange({
+        ...config,
+        galleryWidgetEnabled: true,
+        galleryItems: [...created, ...(config.galleryItems || [])],
+      });
+      showMsg(`Se agregaron ${created.length} imagen(es) transparentes a la galería y se activó el widget.`);
+    } catch {
+      showMsg('Error al guardar imágenes en la memoria local.');
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddGalleryUrl = (e) => {
+    e.preventDefault();
+    if (!urlInput.trim()) return;
+    const item = {
+      id: `gal_url_${Date.now()}`,
+      title: titleInput.trim() || 'Imagen galería',
+      url: urlInput.trim(),
+      enabled: true,
+    };
+    onChange({
+      ...config,
+      galleryWidgetEnabled: true,
+      galleryItems: [item, ...(config.galleryItems || [])],
+    });
+    setUrlInput('');
+    setTitleInput('');
+    showMsg('Imagen agregada a la galería flotante.');
+  };
+
+  const toggleGalleryItem = (id) => {
+    onChange({
+      ...config,
+      galleryItems: (config.galleryItems || []).map((it) =>
+        it.id === id ? { ...it, enabled: it.enabled === false } : it
+      ),
+    });
+  };
+
+  const moveGalleryItem = (idx, delta) => {
+    const list = [...(config.galleryItems || [])];
+    const target = idx + delta;
+    if (target < 0 || target >= list.length) return;
+    const [item] = list.splice(idx, 1);
+    list.splice(target, 0, item);
+    onChange({ ...config, galleryItems: list });
+  };
+
+  const removeGalleryItem = async (item) => {
+    if (item.mediaId) {
+      await deleteMediaFile(item.mediaId).catch(() => {});
+    }
+    onChange({
+      ...config,
+      galleryItems: (config.galleryItems || []).filter((it) => it.id !== item.id),
+    });
+  };
+
+  return (
+    <div className="space-y-7">
+      {feedback && (
+        <div className="rounded-xl bg-cyan-500/15 border border-cyan-400/40 px-4 py-2.5 text-xs font-medium text-cyan-100">
+          {feedback}
+        </div>
+      )}
+
+      {/* SECTION 1: CLOCK WIDGET (6 LIVE DESIGNS) */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-400/20 text-cyan-300">
+              <Clock className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-white">Widget de Reloj (6 Diseños)</h3>
+              <p className="text-xs text-slate-400">
+                Elige un diseño flotante sobre la pantalla y/o activa el reloj dentro del cintillo inferior.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] border border-white/12 px-3.5 py-2 text-xs font-bold text-white cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(config.clockWidgetEnabled)}
+                onChange={(e) => onChange({ ...config, clockWidgetEnabled: e.target.checked })}
+                className="h-4 w-4 accent-cyan-400"
+              />
+              <span>Activar Reloj Flotante</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] border border-white/12 px-3.5 py-2 text-xs font-semibold text-cyan-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={config.tickerShowClock !== false}
+                onChange={(e) => onChange({ ...config, tickerShowClock: e.target.checked })}
+                className="h-4 w-4 accent-cyan-400"
+              />
+              <span>Reloj en el Cintillo</span>
+            </label>
+          </div>
+        </div>
+
+        {/* 6 Live Clock Style Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {CLOCK_WIDGET_STYLES.map((st) => {
+            const active = (config.clockWidgetStyle || 'nexora-glass') === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...config,
+                    clockWidgetStyle: st.id,
+                    clockWidgetEnabled: true,
+                  })
+                }
+                className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition ${
+                  active
+                    ? 'border-cyan-400 bg-cyan-400/12 shadow-lg shadow-cyan-500/10'
+                    : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.07]'
+                }`}
+              >
+                <div className="flex w-full items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-white">{st.name}</p>
+                    <p className="text-[11px] text-slate-400">{st.desc}</p>
+                  </div>
+                  {active && (
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-400 text-slate-950">
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
+
+                {/* Live Mini Clock Preview */}
+                <div className="flex min-h-[104px] w-full items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 border border-white/8 p-3 overflow-hidden">
+                  <div className="scale-90 origin-center">
+                    <ClockDesignPreview
+                      styleId={st.id}
+                      now={now}
+                      use24h={config.clock24h}
+                      showSeconds={config.clockWidgetShowSeconds !== false}
+                      dateShort={dateShort}
+                      size="sm"
+                    />
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Clock Widget Position, Size, Opacity & Seconds */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Posición en pantalla</p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {POSITIONS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onChange({ ...config, clockWidgetPosition: p.id })}
+                  className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                    (config.clockWidgetPosition || 'top-left') === p.id
+                      ? 'bg-cyan-400 text-slate-950'
+                      : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Tamaño y Segundos</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { id: 'sm', label: 'Chico' },
+                { id: 'md', label: 'Mediano' },
+                { id: 'lg', label: 'Grande' },
+              ].map((sz) => (
+                <button
+                  key={sz.id}
+                  type="button"
+                  onClick={() => onChange({ ...config, clockWidgetSize: sz.id })}
+                  className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                    (config.clockWidgetSize || 'md') === sz.id
+                      ? 'bg-cyan-400 text-slate-950'
+                      : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                  }`}
+                >
+                  {sz.label}
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex items-center gap-2 pt-1 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={config.clockWidgetShowSeconds !== false}
+                onChange={(e) => onChange({ ...config, clockWidgetShowSeconds: e.target.checked })}
+                className="h-3.5 w-3.5 accent-cyan-400"
+              />
+              <span>Mostrar segundos en vivo</span>
+            </label>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-bold uppercase tracking-wider text-slate-300">Transparencia</span>
+              <span className="font-mono text-cyan-200">{config.clockWidgetOpacity || 88}%</span>
+            </div>
+            <input
+              type="range"
+              min={25}
+              max={100}
+              step={5}
+              value={config.clockWidgetOpacity || 88}
+              onChange={(e) => onChange({ ...config, clockWidgetOpacity: Number(e.target.value) })}
+              className="w-full accent-cyan-400"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 2: TRANSPARENT FLOATING GALLERY WIDGET WITH TRANSITIONS */}
+      <section className="space-y-4 border-t border-white/10 pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-400/20 text-emerald-300">
+              <Images className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-white">Widget de Galería Transparente (con Transiciones)</h3>
+              <p className="text-xs text-slate-400">
+                Muestra un carrusel flotante de imágenes PNG/WebP transparentes con transiciones suaves sobre el video.
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 rounded-xl bg-emerald-400/15 border border-emerald-400/40 px-3.5 py-2 text-xs font-bold text-emerald-100 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(config.galleryWidgetEnabled)}
+              onChange={(e) => onChange({ ...config, galleryWidgetEnabled: e.target.checked })}
+              className="h-4 w-4 accent-emerald-400"
+            />
+            <span>Activar Galería Flotante</span>
+          </label>
+        </div>
+
+        {/* Gallery Appearance Controls */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Transición</p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {GALLERY_TRANSITIONS.map((tr) => (
+                <button
+                  key={tr.id}
+                  type="button"
+                  onClick={() => onChange({ ...config, galleryWidgetTransition: tr.id })}
+                  className={`rounded-lg py-1.5 px-2 text-[11px] font-semibold transition ${
+                    (config.galleryWidgetTransition || 'fade') === tr.id
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                  }`}
+                >
+                  {tr.name}
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex items-center gap-2 pt-1 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={config.galleryWidgetTransparentBg !== false}
+                onChange={(e) => onChange({ ...config, galleryWidgetTransparentBg: e.target.checked })}
+                className="h-3.5 w-3.5 accent-emerald-400"
+              />
+              <span>Sin fondo (100% transparente)</span>
+            </label>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Posición en pantalla</p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {POSITIONS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onChange({ ...config, galleryWidgetPosition: p.id })}
+                  className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                    (config.galleryWidgetPosition || 'bottom-left') === p.id
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-slate-300">
+              <span>Transparencia</span>
+              <span className="font-mono text-emerald-200">{config.galleryWidgetOpacity || 78}%</span>
+            </div>
+            <input
+              type="range"
+              min={15}
+              max={100}
+              step={5}
+              value={config.galleryWidgetOpacity || 78}
+              onChange={(e) => onChange({ ...config, galleryWidgetOpacity: Number(e.target.value) })}
+              className="w-full accent-emerald-400"
+            />
+            <div className="flex items-center justify-between text-[11px] text-slate-300">
+              <span>Tamaño</span>
+              <span className="font-mono text-emerald-200">{config.galleryWidgetSizePx || 210} px</span>
+            </div>
+            <input
+              type="range"
+              min={110}
+              max={360}
+              step={10}
+              value={config.galleryWidgetSizePx || 210}
+              onChange={(e) => onChange({ ...config, galleryWidgetSizePx: Number(e.target.value) })}
+              className="w-full accent-emerald-400"
+            />
+            <div className="flex items-center justify-between text-[11px] text-slate-300">
+              <span>Cambio cada</span>
+              <span className="font-mono text-emerald-200">{config.galleryWidgetDurationSec || 6} seg</span>
+            </div>
+            <input
+              type="range"
+              min={2}
+              max={30}
+              step={1}
+              value={config.galleryWidgetDurationSec || 6}
+              onChange={(e) =>
+                onChange({ ...config, galleryWidgetDurationSec: Number(e.target.value) })
+              }
+              className="w-full accent-emerald-400"
+            />
+          </div>
+        </div>
+
+        {/* Upload PNGs or Add Image URL */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="cursor-pointer flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-400/40 bg-emerald-400/[0.06] p-4 text-xs font-bold text-emerald-100 hover:bg-emerald-400/[0.12] transition">
+            <Upload className="h-4 w-4 text-emerald-300" />
+            <span>{busy ? 'Guardando...' : 'Subir imágenes PNG / WebP / JPG (múltiples)'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handleUploadGalleryFiles}
+              className="hidden"
+            />
+          </label>
+
+          <form onSubmit={handleAddGalleryUrl} className="flex gap-2 items-center rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+            <Link2 className="h-4 w-4 text-slate-400 shrink-0" />
+            <input
+              type="text"
+              value={titleInput}
+              onChange={(e) => setTitleInput(e.target.value)}
+              placeholder="Nombre"
+              className="w-24 rounded-lg bg-black/40 border border-white/12 px-2.5 py-2 text-xs text-white placeholder-slate-500"
+            />
+            <input
+              type="url"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              placeholder="URL imagen PNG o Google Drive"
+              className="flex-1 min-w-0 rounded-lg bg-black/40 border border-white/12 px-2.5 py-2 text-xs text-white placeholder-slate-500"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Añadir</span>
+            </button>
+          </form>
+        </div>
+
+        {/* Gallery Items List */}
+        <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+          {(config.galleryItems || []).map((item, idx) => (
+            <div
+              key={item.id}
+              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                item.enabled === false
+                  ? 'border-white/5 bg-white/[0.02] opacity-55'
+                  : 'border-white/10 bg-white/[0.04]'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-white">{item.title || 'Imagen'}</p>
+                <p className="truncate text-[10px] text-slate-400">
+                  {item.mediaId ? 'Imagen local en dispositivo (IndexedDB)' : 'Imagen externa / SVG'}
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => toggleGalleryItem(item.id)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/8 text-slate-200 hover:bg-white/15"
+                >
+                  {item.enabled === false ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5 text-emerald-300" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => moveGalleryItem(idx, -1)}
+                  disabled={idx === 0}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/8 text-slate-300 disabled:opacity-30"
+                >
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => moveGalleryItem(idx, 1)}
+                  disabled={idx === (config.galleryItems || []).length - 1}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/8 text-slate-300 disabled:opacity-30"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeGalleryItem(item)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/30"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
