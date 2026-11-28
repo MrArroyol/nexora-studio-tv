@@ -4,7 +4,9 @@ import {
   ACCENT_THEMES,
   DEFAULT_CONFIG,
   LAYOUT_OPTIONS,
+  PROMO_QUALITY_OPTIONS,
   STORAGE_KEY,
+  STREAM_FPS_OPTIONS,
   STREAM_QUALITY_OPTIONS,
   WALLPAPER_PRESETS,
   loadConfig,
@@ -317,9 +319,25 @@ export default function App() {
 
   const cycleStreamQuality = useCallback(() => {
     setConfig((prev) => {
-      const idx = STREAM_QUALITY_OPTIONS.findIndex((q) => q.id === (prev.streamQuality || '720p'));
+      const idx = STREAM_QUALITY_OPTIONS.findIndex((q) => q.id === (prev.streamQuality || '480p'));
       const next = STREAM_QUALITY_OPTIONS[(idx + 1) % STREAM_QUALITY_OPTIONS.length];
       return { ...prev, streamQuality: next.id };
+    });
+  }, []);
+
+  const cycleStreamFps = useCallback(() => {
+    setConfig((prev) => {
+      const idx = STREAM_FPS_OPTIONS.findIndex((f) => f.id === (prev.streamMaxFps || '30'));
+      const next = STREAM_FPS_OPTIONS[(idx + 1) % STREAM_FPS_OPTIONS.length];
+      return { ...prev, streamMaxFps: next.id };
+    });
+  }, []);
+
+  const cyclePromoVideoMode = useCallback(() => {
+    setConfig((prev) => {
+      const idx = PROMO_QUALITY_OPTIONS.findIndex((m) => m.id === (prev.promoVideoMode || 'hd'));
+      const next = PROMO_QUALITY_OPTIONS[(idx + 1) % PROMO_QUALITY_OPTIONS.length];
+      return { ...prev, promoVideoMode: next.id };
     });
   }, []);
 
@@ -578,8 +596,10 @@ export default function App() {
                     <EntertainmentPlayer
                       channel={activeChannel}
                       muted={tvMuted}
-                      streamQuality={config.streamQuality || '720p'}
+                      streamQuality={config.streamQuality || '480p'}
+                      streamMaxFps={config.streamMaxFps || '30'}
                       onCycleQuality={cycleStreamQuality}
+                      onCycleFps={cycleStreamFps}
                       onToggleAudio={cycleAudio}
                       onPrevChannel={handlePrevChannel}
                       onNextChannel={handleNextChannel}
@@ -603,6 +623,8 @@ export default function App() {
                       wifiPassword={config.wifiPassword}
                       logoSrc={logoSrc}
                       muted={promoMuted}
+                      promoVideoMode={config.promoVideoMode || 'hd'}
+                      onCyclePromoMode={cyclePromoVideoMode}
                       onOpenPromoManager={handleOpenPromos}
                       onToggleFullscreenPromo={triggerTakeover}
                       onTogglePromoAudio={handleTogglePromoAudio}
@@ -625,6 +647,8 @@ export default function App() {
                       wifiPassword={config.wifiPassword}
                       logoSrc={logoSrc}
                       muted={promoMuted}
+                      promoVideoMode={config.promoVideoMode || 'hd'}
+                      onCyclePromoMode={cyclePromoVideoMode}
                       onOpenPromoManager={handleOpenPromos}
                       onToggleFullscreenPromo={triggerTakeover}
                       onTogglePromoAudio={handleTogglePromoAudio}
@@ -637,8 +661,10 @@ export default function App() {
                     <EntertainmentPlayer
                       channel={activeChannel}
                       muted={tvMuted}
-                      streamQuality={config.streamQuality || '720p'}
+                      streamQuality={config.streamQuality || '480p'}
+                      streamMaxFps={config.streamMaxFps || '30'}
                       onCycleQuality={cycleStreamQuality}
+                      onCycleFps={cycleStreamFps}
                       onToggleAudio={cycleAudio}
                       onPrevChannel={handlePrevChannel}
                       onNextChannel={handleNextChannel}
@@ -660,8 +686,10 @@ export default function App() {
                   <EntertainmentPlayer
                     channel={activeChannel}
                     muted={tvMuted}
-                    streamQuality={config.streamQuality || '720p'}
+                    streamQuality={config.streamQuality || '480p'}
+                    streamMaxFps={config.streamMaxFps || '30'}
                     onCycleQuality={cycleStreamQuality}
+                    onCycleFps={cycleStreamFps}
                     onToggleAudio={cycleAudio}
                     onPrevChannel={handlePrevChannel}
                     onNextChannel={handleNextChannel}
@@ -683,15 +711,12 @@ export default function App() {
                       wifiPassword={config.wifiPassword}
                       logoSrc={logoSrc}
                       muted={promoMuted}
+                      promoVideoMode={config.promoVideoMode || 'hd'}
+                      onCyclePromoMode={cyclePromoVideoMode}
                       compact
-                      onOpenPromoManager={() => setStudioTab('promos')}
+                      onOpenPromoManager={handleOpenPromos}
                       onToggleFullscreenPromo={triggerTakeover}
-                      onTogglePromoAudio={() =>
-                        setConfig((p) => ({
-                          ...p,
-                          audioMode: p.audioMode === 'promo' ? 'tv' : 'promo',
-                        }))
-                      }
+                      onTogglePromoAudio={handleTogglePromoAudio}
                     />
                   </div>
                 </section>
@@ -703,8 +728,10 @@ export default function App() {
                   <EntertainmentPlayer
                     channel={activeChannel}
                     muted={tvMuted}
-                    streamQuality={config.streamQuality || '720p'}
+                    streamQuality={config.streamQuality || '480p'}
+                    streamMaxFps={config.streamMaxFps || '30'}
                     onCycleQuality={cycleStreamQuality}
+                    onCycleFps={cycleStreamFps}
                     onToggleAudio={cycleAudio}
                     onPrevChannel={handlePrevChannel}
                     onNextChannel={handleNextChannel}
@@ -729,8 +756,10 @@ export default function App() {
                     wifiPassword={config.wifiPassword}
                     logoSrc={logoSrc}
                     muted={takeoverActive ? false : promoMuted}
+                    promoVideoMode={config.promoVideoMode || 'hd'}
+                    onCyclePromoMode={cyclePromoVideoMode}
                     isFullscreen
-                    onOpenPromoManager={() => setStudioTab('promos')}
+                    onOpenPromoManager={handleOpenPromos}
                     onToggleFullscreenPromo={() => {
                       if (takeoverActive) setTakeoverActive(false);
                       else setConfig((p) => ({ ...p, layout: 'l-bar' }));

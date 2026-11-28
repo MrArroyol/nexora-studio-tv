@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  Gauge,
   HardDrive,
   Image as ImageIcon,
   Link2,
@@ -17,9 +18,13 @@ import {
 import {
   deleteMediaFile,
   formatBytes,
+  getMediaObjectUrl,
   getStorageInfo,
   saveMediaFile,
 } from '../../lib/mediaDb';
+import { PROMO_QUALITY_OPTIONS } from '../../data/defaults';
+import { getOptimizedPromoVideo, resolveCachedPromoUrl } from '../../lib/promoOptimizer';
+import { normalizeGoogleDriveUrl } from '../../lib/urlParsers';
 
 const CARD_GRADIENTS = [
   { name: 'Océano Nexora', css: 'linear-gradient(155deg, #0c2340 0%, #0b3a4a 48%, #071322 100%)' },
@@ -48,8 +53,46 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
   const [cardDuration, setCardDuration] = useState(12);
 
   const [busy, setBusy] = useState(false);
+  const [optimizingMsg, setOptimizingMsg] = useState('');
   const [feedback, setFeedback] = useState('');
   const [storageInfo, setStorageInfo] = useState(null);
+
+  const handleBatchOptimizePromos = async (targetMode) => {
+    const videoPromos = config.promos.filter((p) => p.kind === 'video' && p.enabled !== false);
+    if (videoPromos.length === 0) {
+      showMsg('No hay videos promocionales activos para optimizar.');
+      return;
+    }
+    setBusy(true);
+    let okCount = 0;
+    try {
+      for (let i = 0; i < videoPromos.length; i += 1) {
+        const item = videoPromos[i];
+        setOptimizingMsg(`Optimizando video ${i + 1}/${videoPromos.length}: ${item.title || 'Promo'}...`);
+        let srcUrl = '';
+        if (item.mediaId) {
+          srcUrl = (await getMediaObjectUrl(item.mediaId)) || '';
+        } else if (item.url) {
+          srcUrl = await resolveCachedPromoUrl(normalizeGoogleDriveUrl(item.url));
+        }
+        if (!srcUrl) continue;
+        const cacheKey = item.mediaId || item.url || item.id;
+        const res = await getOptimizedPromoVideo(cacheKey, srcUrl, targetMode, (pct) => {
+          setOptimizingMsg(`Optimizando ${i + 1}/${videoPromos.length} (${pct}%)...`);
+        });
+        if (res?.optimized) okCount += 1;
+      }
+      refreshStorage();
+      showMsg(
+        okCount > 0
+          ? `Se optimizaron ${okCount} video(s) promocionales a ${targetMode === '360p15' ? '360p · 15 FPS' : '480p · 24 FPS'} y quedaron guardados en caché local.`
+          : 'No se pudo recodificar el video remoto por restricciones CORS; usa el modo "Cuadros HD" o sube el MP4 localmente.'
+      );
+    } finally {
+      setOptimizingMsg('');
+      setBusy(false);
+    }
+  };
 
   const refreshStorage = () => {
     getStorageInfo().then(setStorageInfo).catch(() => {});
@@ -214,6 +257,53 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
           {feedback}
         </div>
       )}
+
+      {/* Promo Video Quality & FPS Selector right inside Promos Editor */}
+      <div className="rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.05] p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Gauge className="h-4 w-4 text-emerald-300" />
+            <div>
+              <p className="text-xs font-bold text-white">
+                Calidad y Fotogramas (FPS) de los Videos Promocionales
+              </p>
+              <p className="text-[11px] text-slate-300/80">
+                Conserva tus anuncios en HD o bájalos a 24/15 FPS (o Cuadros HD) si la TV en vivo se corta en tu Mi Box 3.
+              </p>
+            </div>
+          </div>
+          {((config.promoVideoMode || 'hd') === '480p24' || (config.promoVideoMode || 'hd') === '360p15') && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleBatchOptimizePromos(config.promoVideoMode)}
+              className="rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50 transition"
+            >
+              {optimizingMsg || 'Comprimir promos ahora'}
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {PROMO_QUALITY_OPTIONS.map((opt) => {
+            const active = (config.promoVideoMode || 'hd') === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChange({ ...config, promoVideoMode: opt.id })}
+                className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                  active
+                    ? 'border-emerald-400 bg-emerald-400/20 text-white'
+                    : 'border-white/10 bg-black/30 text-slate-300 hover:bg-white/[0.08]'
+                }`}
+              >
+                <p className="text-xs font-bold text-white">{opt.label}</p>
+                <p className="mt-0.5 text-[10px] text-slate-300/75 leading-snug">{opt.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Mode Selector Tabs */}
       <div className="flex flex-wrap gap-2">

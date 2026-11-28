@@ -113,10 +113,24 @@ export const GALLERY_TRANSITIONS = [
 ];
 
 export const STREAM_QUALITY_OPTIONS = [
-  { id: '720p', label: '720p Fluido (Mi Box)', short: '720p', desc: 'HD nítido con cero cortes en pantalla dividida' },
-  { id: '480p', label: '480p Ultra Fluido', short: '480p', desc: 'Máxima estabilidad en Wi-Fi lento o saturado' },
-  { id: 'auto', label: 'Auto Adaptativo', short: 'Auto', desc: 'Se ajusta automáticamente al tamaño y Wi-Fi' },
-  { id: 'max', label: 'Máxima (1080p)', short: '1080p', desc: 'Calidad máxima sin límite (requiere buen Wi-Fi)' },
+  { id: '480p', label: '480p · 30fps (Mi Box)', short: '480p', maxHeight: 480, ytWidth: 854, desc: 'Garantiza 30 FPS en YouTube y TV sin saltos de audio' },
+  { id: '360p', label: '360p · 30fps Eco', short: '360p', maxHeight: 360, ytWidth: 640, desc: 'Mínimo consumo de Wi-Fi y CPU en señales inestables' },
+  { id: '720p', label: '720p HD Fluido', short: '720p', maxHeight: 720, ytWidth: 1280, desc: 'HD nítido para TV abierta y buen Wi-Fi' },
+  { id: 'auto', label: 'Auto Adaptativo', short: 'Auto', maxHeight: 0, ytWidth: 0, desc: 'Se ajusta automáticamente al tamaño y Wi-Fi' },
+  { id: 'max', label: 'Máxima (1080p)', short: '1080p', maxHeight: 0, ytWidth: 0, desc: 'Calidad máxima sin límite (ideal en PC o cable Ethernet)' },
+];
+
+export const STREAM_FPS_OPTIONS = [
+  { id: '30', label: '30 FPS (Estable Mi Box)', short: '30fps', maxFps: 30, desc: 'Evita transmisiones de 60 FPS que cortan audio en Amlogic' },
+  { id: '24', label: '24 FPS (Cine / Ahorro)', short: '24fps', maxFps: 25, desc: 'Prefiere la tasa de fotogramas más baja disponible' },
+  { id: '60', label: '60 FPS (Sin límite)', short: '60fps', maxFps: 65, desc: 'Permite 60 FPS en equipos potentes o PC' },
+];
+
+export const PROMO_QUALITY_OPTIONS = [
+  { id: 'hd', label: 'HD Original', short: 'HD', maxHeight: 1080, fps: 0, bitrate: 0, desc: 'Tu video promocional en HD original (cacheado localmente sin gastar Wi-Fi)' },
+  { id: '480p24', label: '480p · 24 FPS', short: '480p·24', maxHeight: 480, fps: 24, bitrate: 850000, desc: 'Reduce resolución y fotogramas a 24 FPS para aliviar el decodificador' },
+  { id: '360p15', label: '360p · 15 FPS Eco', short: '360p·15', maxHeight: 360, fps: 15, bitrate: 420000, desc: 'Ultra ligero (15 FPS): hasta 10× menos carga sobre el video en vivo' },
+  { id: 'slides', label: 'Cuadros HD (0 Cortes)', short: 'Cuadros', maxHeight: 720, fps: 0, bitrate: 0, desc: 'Muestra cuadros HD del promo sin usar 2º decodificador en pantalla dividida (en Takeover corre HD completo)' },
 ];
 
 /**
@@ -354,7 +368,9 @@ export const DEFAULT_CONFIG = {
 
   clock24h: false,
   performanceMode: false,
-  streamQuality: '720p', // '720p' | '480p' | 'auto' | 'max'
+  streamQuality: '480p', // '360p' | '480p' | '720p' | 'auto' | 'max'
+  streamMaxFps: '30', // '24' | '30' | '60'
+  promoVideoMode: 'hd', // 'hd' | '480p24' | '360p15' | 'slides'
   pauseBgVideoInSplit: true,
 
   // Layout & signage behavior

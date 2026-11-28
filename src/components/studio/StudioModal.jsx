@@ -23,6 +23,8 @@ import {
   ACCENT_THEMES,
   DEFAULT_CONFIG,
   LAYOUT_OPTIONS,
+  PROMO_QUALITY_OPTIONS,
+  STREAM_FPS_OPTIONS,
   STREAM_QUALITY_OPTIONS,
   TICKER_FONT_OPTIONS,
   WALLPAPER_PRESETS,
@@ -834,27 +836,85 @@ export default function StudioModal({
                   </div>
                 </div>
 
-                {/* Stream Fluency & Quality Control (YouTube + HLS) */}
-                <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/[0.06] p-4 space-y-3">
+                {/* Stream Fluency, Quality & FPS Control (YouTube + HLS) */}
+                <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/[0.06] p-4 space-y-4">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                      Calidad y Fluidez de Transmisión (YouTube y TV en Vivo)
+                      Calidad y FPS de Transmisión (YouTube y TV en Vivo)
                     </p>
                     <p className="text-[11px] text-slate-300/80 mt-0.5">
-                      Evita cortes y tirones en la Xiaomi Mi Box 3 limitando la decodificación simultánea a 720p o 480p con búfer estable.
+                      Controla resolución real y fotogramas por segundo (FPS) para evitar saltos de video y cortes de audio en la Xiaomi Mi Box 3.
                     </p>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     {STREAM_QUALITY_OPTIONS.map((opt) => {
-                      const active = (config.streamQuality || '720p') === opt.id;
+                      const active = (config.streamQuality || '480p') === opt.id;
                       return (
                         <button
                           key={opt.id}
                           type="button"
                           onClick={() => onChange({ ...config, streamQuality: opt.id })}
-                          className={`rounded-xl border p-3 text-left transition ${
+                          className={`rounded-xl border p-2.5 text-left transition ${
                             active
                               ? 'border-emerald-400 bg-emerald-400/20 text-white'
+                              : 'border-white/10 bg-black/30 text-slate-300 hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          <p className="text-xs font-bold text-white">{opt.label}</p>
+                          <p className="mt-1 text-[10px] text-slate-300/80 leading-snug">{opt.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-2 border-t border-white/10 space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      Límite de Fotogramas por Segundo (FPS) en TV / YouTube
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {STREAM_FPS_OPTIONS.map((fps) => {
+                        const active = (config.streamMaxFps || '30') === fps.id;
+                        return (
+                          <button
+                            key={fps.id}
+                            type="button"
+                            onClick={() => onChange({ ...config, streamMaxFps: fps.id })}
+                            className={`rounded-xl border p-2.5 text-left transition ${
+                              active
+                                ? 'border-amber-400 bg-amber-400/20 text-white'
+                                : 'border-white/10 bg-black/30 text-slate-300 hover:bg-white/[0.08]'
+                            }`}
+                          >
+                            <p className="text-xs font-bold text-white">{fps.label}</p>
+                            <p className="mt-0.5 text-[10px] text-slate-300/80 leading-snug">{fps.desc}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Promo Video Quality & FPS Selector */}
+                <div className="rounded-2xl border border-cyan-400/30 bg-cyan-400/[0.06] p-4 space-y-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                      Calidad y Fotogramas (FPS) del Video Promocional
+                    </p>
+                    <p className="text-[11px] text-slate-300/80 mt-0.5">
+                      Mantén tus videos promo en HD o redúcelos a 480p·24fps / 360p·15fps (o Cuadros HD sin 2º decodificador) si notas cortes de audio al correr junto a la TV.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                    {PROMO_QUALITY_OPTIONS.map((opt) => {
+                      const active = (config.promoVideoMode || 'hd') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChange({ ...config, promoVideoMode: opt.id })}
+                          className={`rounded-xl border p-3 text-left transition ${
+                            active
+                              ? 'border-cyan-400 bg-cyan-400/20 text-white'
                               : 'border-white/10 bg-black/30 text-slate-300 hover:bg-white/[0.08]'
                           }`}
                         >

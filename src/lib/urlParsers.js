@@ -74,13 +74,15 @@ export function parseYouTubeEmbed(
   if (!videoId && !playlistId && !channelId) return null;
 
   const vq =
-    quality === '480p'
-      ? 'large'
-      : quality === '720p'
-        ? 'hd720'
-        : quality === 'max'
-          ? 'hd1080'
-          : '';
+    quality === '360p'
+      ? 'medium'
+      : quality === '480p'
+        ? 'large'
+        : quality === '720p'
+          ? 'hd720'
+          : quality === 'max'
+            ? 'hd1080'
+            : '';
 
   const params = new URLSearchParams({
     autoplay: autoplay ? '1' : '0',

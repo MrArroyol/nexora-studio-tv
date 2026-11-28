@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Expand,
   Film,
+  Gauge,
   Sparkles,
   Upload,
   Volume2,
@@ -11,6 +12,12 @@ import {
 } from 'lucide-react';
 import { getMediaObjectUrl } from '../lib/mediaDb';
 import { normalizeGoogleDriveUrl } from '../lib/urlParsers';
+import {
+  extractPromoKeyframes,
+  getOptimizedPromoVideo,
+  resolveCachedPromoUrl,
+} from '../lib/promoOptimizer';
+import { PROMO_QUALITY_OPTIONS } from '../data/defaults';
 import QrCodeBox from './QrCodeBox';
 
 export default React.memo(function PromoPlayer({
@@ -20,6 +27,8 @@ export default React.memo(function PromoPlayer({
   wifiPassword,
   logoSrc,
   muted = true,
+  promoVideoMode = 'hd',
+  onCyclePromoMode,
   isFullscreen = false,
   compact = false,
   onOpenPromoManager,
@@ -33,32 +42,92 @@ export default React.memo(function PromoPlayer({
 
   const [index, setIndex] = useState(0);
   const [resolvedUrl, setResolvedUrl] = useState('');
-  const [progress, setProgress] = useState(0);
+  const [slideFrames, setSlideFrames] = useState([]);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [optimizingPct, setOptimizingPct] = useState(0);
+  const [optimizedTag, setOptimizedTag] = useState('');
   const videoRef = useRef(null);
+  const progressBarRef = useRef(null);
+  const lastProgressTickRef = useRef(0);
 
   const safeIndex = activePromos.length > 0 ? index % activePromos.length : 0;
   const current = activePromos[safeIndex] || null;
+
+  // In fullscreen Takeover / Solo Promo, TV is hidden so we can always play full HD smoothly!
+  const effectivePromoMode = isFullscreen ? 'hd' : promoVideoMode || 'hd';
+  const modeMeta =
+    PROMO_QUALITY_OPTIONS.find((m) => m.id === (promoVideoMode || 'hd')) ||
+    PROMO_QUALITY_OPTIONS[0];
 
   const advance = () => {
     if (activePromos.length <= 1) return;
     setIndex((prev) => (prev + 1) % activePromos.length);
   };
 
-  // Resolve local IndexedDB Blob or normalized remote URL for video/image promos
+  // Resolve local IndexedDB Blob or cached remote URL, and apply selected quality/FPS mode
   useEffect(() => {
     let active = true;
     setResolvedUrl('');
-    setProgress(0);
+    setSlideFrames([]);
+    setSlideIdx(0);
+    setOptimizingPct(0);
+    setOptimizedTag('');
+    if (progressBarRef.current) {
+      progressBarRef.current.style.transform = 'scaleX(0)';
+    }
 
     async function load() {
       if (!current || current.kind === 'card') return;
+
+      let baseUrl = '';
       if (current.mediaId) {
-        const objUrl = await getMediaObjectUrl(current.mediaId);
-        if (active) setResolvedUrl(objUrl || '');
+        baseUrl = (await getMediaObjectUrl(current.mediaId)) || '';
+      } else {
+        const normalized = normalizeGoogleDriveUrl(current.url || '');
+        baseUrl =
+          current.kind === 'video'
+            ? await resolveCachedPromoUrl(normalized)
+            : normalized;
+      }
+
+      if (!active || !baseUrl) {
+        if (active) setResolvedUrl('');
         return;
       }
-      if (active) {
-        setResolvedUrl(normalizeGoogleDriveUrl(current.url || ''));
+
+      if (current.kind !== 'video' || effectivePromoMode === 'hd') {
+        setResolvedUrl(baseUrl);
+        return;
+      }
+
+      const cacheKey = current.mediaId || current.url || current.id;
+
+      // Mode: Zero-decoder HD Keyframe Slides (frees 100% of 2nd video decoder in split-screen!)
+      if (effectivePromoMode === 'slides') {
+        setResolvedUrl(baseUrl);
+        const frames = await extractPromoKeyframes(cacheKey, baseUrl, 4);
+        if (active && frames.length > 0) {
+          setSlideFrames(frames);
+          setOptimizedTag('Cuadros HD · 0-Dec');
+        }
+        return;
+      }
+
+      // Mode: 480p@24fps or 360p@15fps (real downscaled & lower-FPS copy cached in IndexedDB)
+      setResolvedUrl(baseUrl);
+      const res = await getOptimizedPromoVideo(
+        cacheKey,
+        baseUrl,
+        effectivePromoMode,
+        (pct) => {
+          if (active) setOptimizingPct(pct);
+        }
+      );
+      if (!active) return;
+      setOptimizingPct(0);
+      if (res?.optimized && res.url) {
+        setResolvedUrl(res.url);
+        setOptimizedTag(effectivePromoMode === '360p15' ? '360p · 15fps' : '480p · 24fps');
       }
     }
 
@@ -66,31 +135,61 @@ export default React.memo(function PromoPlayer({
     return () => {
       active = false;
     };
-  }, [current?.id, current?.mediaId, current?.url, current?.kind]);
+  }, [current?.id, current?.mediaId, current?.url, current?.kind, effectivePromoMode]);
 
-  // Auto-advance timer for image & custom promo cards
+  // Zero-decoder keyframe slideshow timer (when effectivePromoMode === 'slides')
+  useEffect(() => {
+    if (!current || current.kind !== 'video' || effectivePromoMode !== 'slides') return;
+
+    // Case A: Extracted crisp JPEG keyframes -> cycle cleanly with <img> (zero video decoders!)
+    if (slideFrames.length > 0) {
+      const perFrameMs = 3000;
+      let count = 0;
+      const timer = setInterval(() => {
+        count += 1;
+        if (count >= slideFrames.length && activePromos.length > 1) {
+          advance();
+        } else {
+          setSlideIdx((prev) => (prev + 1) % slideFrames.length);
+        }
+      }, perFrameMs);
+      return () => clearInterval(timer);
+    }
+
+    // Case B: Fallback when remote video blocked canvas CORS -> keep <video> PAUSED & step keyframes every 3.5s
+    const el = videoRef.current;
+    if (!el) return;
+    el.pause();
+    let step = 0;
+    const timer = setInterval(() => {
+      if (!el) return;
+      el.pause();
+      const dur = Number.isFinite(el.duration) && el.duration > 1 ? el.duration : 8;
+      step += 1;
+      if (step >= 4 && activePromos.length > 1) {
+        advance();
+        return;
+      }
+      const nextT = ((step % 4) / 4) * dur;
+      try {
+        el.currentTime = Math.min(dur - 0.2, nextT + 0.15);
+      } catch {
+        // ignore seek error
+      }
+    }, 3500);
+    return () => clearInterval(timer);
+  }, [current?.id, current?.kind, effectivePromoMode, slideFrames.length, activePromos.length, safeIndex]);
+
+  // Auto-advance timer for image & custom promo cards (ZERO 180ms setInterval re-renders!)
   useEffect(() => {
     if (!current || current.kind === 'video') return;
     const durationMs = Math.max(4, Number(current.durationSec) || 10) * 1000;
-    const startedAt = Date.now();
-
-    const tick = setInterval(() => {
-      const elapsed = Date.now() - startedAt;
-      setProgress(Math.min(100, (elapsed / durationMs) * 100));
-    }, 180);
-
     const timer = setTimeout(() => {
       if (activePromos.length > 1) {
         advance();
-      } else {
-        setProgress(0);
       }
     }, durationMs);
-
-    return () => {
-      clearInterval(tick);
-      clearTimeout(timer);
-    };
+    return () => clearTimeout(timer);
   }, [current?.id, current?.kind, current?.durationSec, activePromos.length, safeIndex]);
 
   // Sync mute state on video element
@@ -130,42 +229,76 @@ export default React.memo(function PromoPlayer({
     );
   }
 
+  const isCssTimed = current.kind !== 'video';
+  const cssDurationSec = Math.max(4, Number(current.durationSec) || 10);
+  const usingSlidesImages =
+    current.kind === 'video' && effectivePromoMode === 'slides' && slideFrames.length > 0;
+
   return (
     <div className="group relative flex h-full w-full flex-col overflow-hidden rounded-2xl border border-white/12 bg-slate-950 shadow-2xl shadow-black/50">
-      {/* Top Progress Bar */}
-      <div className="absolute inset-x-0 top-0 z-20 h-1 bg-white/10">
-        <div
-          className="h-full transition-all duration-200"
-          style={{
-            width: `${progress}%`,
-            backgroundColor: 'var(--nexora-accent)',
-          }}
-        />
+      {/* Top Progress Bar (pure GPU transform: scaleX -> ZERO React re-renders!) */}
+      <div className="absolute inset-x-0 top-0 z-20 h-1 bg-white/10 overflow-hidden">
+        {isCssTimed ? (
+          <div
+            key={`bar_${current.id}_${safeIndex}`}
+            className="nexora-progress-bar h-full w-full"
+            style={{
+              backgroundColor: 'var(--nexora-accent)',
+              animation: `nexora-progress-linear ${cssDurationSec}s linear 1 forwards`,
+            }}
+          />
+        ) : (
+          <div
+            ref={progressBarRef}
+            className="nexora-progress-bar h-full w-full"
+            style={{
+              backgroundColor: 'var(--nexora-accent)',
+              transform: 'scaleX(0)',
+            }}
+          />
+        )}
       </div>
 
       {/* Main Promotional Media Canvas */}
       <div className="relative flex-1 overflow-hidden">
         {current.kind === 'video' && (
           <div className="relative h-full w-full bg-black">
-            {resolvedUrl ? (
+            {usingSlidesImages ? (
+              <img
+                key={`kf_${current.id}_${slideIdx}`}
+                src={slideFrames[slideIdx % slideFrames.length]}
+                alt={current.title || 'Promoción'}
+                className={`gallery-anim-fade h-full w-full ${current.fit === 'contain' ? 'object-contain' : 'object-cover'}`}
+              />
+            ) : resolvedUrl ? (
               <video
                 ref={videoRef}
-                key={`${current.id}_${resolvedUrl}`}
+                key={`${current.id}_${resolvedUrl}_${effectivePromoMode === 'slides' ? 'paused' : 'play'}`}
                 src={resolvedUrl}
                 className={`h-full w-full ${current.fit === 'contain' ? 'object-contain' : 'object-cover'}`}
-                autoPlay
+                autoPlay={effectivePromoMode !== 'slides'}
                 playsInline
                 disablePictureInPicture
-                preload="metadata"
+                preload="auto"
                 muted={muted}
-                loop={activePromos.length <= 1}
+                loop={activePromos.length <= 1 && effectivePromoMode !== 'slides'}
+                onLoadedData={(e) => {
+                  if (effectivePromoMode === 'slides') {
+                    e.currentTarget.pause();
+                  }
+                }}
                 onTimeUpdate={(e) => {
+                  const nowTs = Date.now();
+                  if (nowTs - lastProgressTickRef.current < 450) return;
+                  lastProgressTickRef.current = nowTs;
                   const el = e.currentTarget;
-                  if (el.duration > 0) {
-                    setProgress((el.currentTime / el.duration) * 100);
+                  if (progressBarRef.current && el.duration > 0) {
+                    const ratio = Math.min(1, Math.max(0, el.currentTime / el.duration));
+                    progressBarRef.current.style.transform = `scaleX(${ratio})`;
                   }
                 }}
                 onStalled={(e) => {
+                  if (effectivePromoMode === 'slides') return;
                   const el = e.currentTarget;
                   setTimeout(() => {
                     if (el && el.paused) el.play().catch(() => {});
@@ -187,9 +320,22 @@ export default React.memo(function PromoPlayer({
             )}
 
             {/* Optional subtle overlay badge on video */}
-            {current.badge && !compact && (
-              <div className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/60 backdrop-blur-md border border-white/15 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-cyan-200">
-                {current.badge}
+            {(current.badge || optimizingPct > 0 || optimizedTag) && !compact && (
+              <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                {current.badge && (
+                  <div className="rounded-full bg-black/65 border border-white/15 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-cyan-200">
+                    {current.badge}
+                  </div>
+                )}
+                {optimizingPct > 0 ? (
+                  <div className="rounded-full bg-amber-400/25 border border-amber-300/40 px-2.5 py-1 text-[10px] font-bold text-amber-100">
+                    Optimizando {modeMeta.short} ({optimizingPct}%)
+                  </div>
+                ) : optimizedTag ? (
+                  <div className="rounded-full bg-emerald-400/20 border border-emerald-300/35 px-2.5 py-1 text-[10px] font-bold text-emerald-200">
+                    {optimizedTag}
+                  </div>
+                ) : null}
               </div>
             )}
           </div>
@@ -354,6 +500,17 @@ export default React.memo(function PromoPlayer({
 
       {/* Hover / Focus Quick Action Overlay */}
       <div className="absolute right-2.5 bottom-2.5 z-20 flex items-center gap-1.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
+        {current.kind === 'video' && onCyclePromoMode && !isFullscreen && (
+          <button
+            type="button"
+            onClick={onCyclePromoMode}
+            title="Cambiar calidad y FPS del video promo (HD / 480p·24fps / 360p·15fps / Cuadros HD)"
+            className="flex h-7 items-center gap-1 rounded-lg bg-emerald-500/25 border border-emerald-400/45 px-2 text-[10px] font-bold text-emerald-100 hover:bg-emerald-500/35 transition"
+          >
+            <Gauge className="h-3 w-3" />
+            <span>{modeMeta.short}</span>
+          </button>
+        )}
         {current.kind === 'video' && onTogglePromoAudio && (
           <button
             type="button"

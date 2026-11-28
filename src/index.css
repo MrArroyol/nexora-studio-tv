@@ -106,6 +106,34 @@ textarea:focus-visible,
   -webkit-backdrop-filter: none !important;
 }
 
+.perf-mode [class*="drop-shadow"] {
+  filter: none !important;
+}
+
+.perf-mode .animate-pulse {
+  animation: none !important;
+}
+
+.perf-mode .gallery-anim-flip,
+.perf-mode .gallery-anim-zoom,
+.perf-mode .gallery-anim-slide {
+  animation: gallery-fade-in 0.45s ease-out both !important;
+}
+
+@keyframes nexora-progress-linear {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.nexora-progress-bar {
+  transform-origin: left center;
+  will-change: transform;
+}
+
 /* Dark thin scrollbars for studio panels */
 ::-webkit-scrollbar {
   width: 6px;

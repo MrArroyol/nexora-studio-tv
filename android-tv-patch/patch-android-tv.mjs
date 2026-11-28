@@ -77,7 +77,7 @@ if (!xml.includes('android:banner=')) {
 if (!xml.includes('android:screenOrientation')) {
   xml = xml.replace(
     'android:launchMode="singleTask"',
-    'android:launchMode="singleTask"\n            android:screenOrientation="landscape"'
+    'android:launchMode="singleTask"\n            android:hardwareAccelerated="true"\n            android:screenOrientation="landscape"'
   );
 }
 
@@ -116,10 +116,12 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -170,10 +172,13 @@ public class MainActivity extends BridgeActivity {
     private void configureTvWebView() {
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
-            webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            // IMPORTANT: Keep default LAYER_TYPE_NONE with manifest hardwareAccelerated="true".
+            // Forcing LAYER_TYPE_HARDWARE causes offscreen FBO double-compositing on Mali-450
+            // (Xiaomi Mi Box 3) which drops video frames and skips audio!
             WebSettings settings = webView.getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            settings.setCacheMode(WebSettings.LOAD_DEFAULT);
             settings.setDomStorageEnabled(true);
             settings.setDatabaseEnabled(true);
             settings.setAllowFileAccess(true);
@@ -300,6 +305,107 @@ public class MainActivity extends BridgeActivity {
                 }
             }
             return arr.toString();
+        }
+
+        @JavascriptInterface
+        public String cacheRemoteMedia(String rawUrl) {
+            JSONObject out = new JSONObject();
+            HttpURLConnection conn = null;
+            try {
+                if (rawUrl == null || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://"))) {
+                    throw new Exception("URL inválida para caché local.");
+                }
+                MessageDigest md = MessageDigest.getInstance("SHA-1");
+                byte[] digest = md.digest(rawUrl.getBytes(StandardCharsets.UTF_8));
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest) {
+                    hex.append(String.format("%02x", b));
+                }
+
+                String ext = ".mp4";
+                String lower = rawUrl.toLowerCase();
+                if (lower.contains(".webm")) ext = ".webm";
+                else if (lower.contains(".png")) ext = ".png";
+                else if (lower.contains(".jpg") || lower.contains(".jpeg")) ext = ".jpg";
+                else if (lower.contains(".webp")) ext = ".webp";
+
+                File cacheDir = new File(getCacheDir(), "nexora_media");
+                if (!cacheDir.exists()) cacheDir.mkdirs();
+                File target = new File(cacheDir, hex.toString() + ext);
+
+                if (target.exists() && target.length() > 1024) {
+                    out.put("ok", true);
+                    out.put("path", target.getAbsolutePath());
+                    out.put("cached", true);
+                    return out.toString();
+                }
+
+                String currentUrl = rawUrl;
+                int redirects = 0;
+                while (redirects < 7) {
+                    URL url = new URL(currentUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(60000);
+                    conn.setRequestProperty("User-Agent", "NexoraStudioTV/1.0 (AndroidTV)");
+
+                    int code = conn.getResponseCode();
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) {
+                            throw new Exception("Redirección vacía (HTTP " + code + ")");
+                        }
+                        URL next = new URL(url, loc);
+                        currentUrl = next.toExternalForm();
+                        redirects++;
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new Exception("HTTP " + code);
+                    }
+
+                    File tmp = new File(cacheDir, hex.toString() + ext + ".tmp");
+                    InputStream in = new BufferedInputStream(conn.getInputStream());
+                    FileOutputStream fos = new FileOutputStream(tmp);
+                    byte[] buf = new byte[16384];
+                    int read;
+                    long total = 0;
+                    long maxBytes = 60L * 1024L * 1024L;
+                    while ((read = in.read(buf)) != -1) {
+                        total += read;
+                        if (total > maxBytes) {
+                            fos.close();
+                            in.close();
+                            tmp.delete();
+                            conn.disconnect();
+                            throw new Exception("Archivo supera 60 MB para caché.");
+                        }
+                        fos.write(buf, 0, read);
+                    }
+                    fos.flush();
+                    fos.close();
+                    in.close();
+                    conn.disconnect();
+
+                    if (target.exists()) target.delete();
+                    tmp.renameTo(target);
+
+                    out.put("ok", true);
+                    out.put("path", target.getAbsolutePath());
+                    out.put("cached", false);
+                    return out.toString();
+                }
+                throw new Exception("Demasiadas redirecciones.");
+            } catch (Exception e) {
+                if (conn != null) conn.disconnect();
+                try {
+                    out.put("ok", false);
+                    out.put("error", e.getMessage() != null ? e.getMessage() : "Error de caché");
+                } catch (Exception ignored) {}
+                return out.toString();
+            }
         }
 
         @JavascriptInterface

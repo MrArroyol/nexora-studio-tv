@@ -64,6 +64,33 @@ export async function saveMediaFile(file, kind = 'promo') {
   };
 }
 
+export async function saveMediaBlobWithId(id, blob, meta = {}) {
+  const db = await openDb();
+  const record = {
+    id,
+    name: meta.name || `${id}.webm`,
+    mime: blob.type || meta.mime || 'video/webm',
+    size: blob.size || 0,
+    kind: meta.kind || 'promo-optimized',
+    createdAt: Date.now(),
+    blob,
+  };
+
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).put(record);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+
+  if (objectUrlCache.has(id)) {
+    URL.revokeObjectURL(objectUrlCache.get(id));
+  }
+  const url = URL.createObjectURL(blob);
+  objectUrlCache.set(id, url);
+  return { ...record, url };
+}
+
 export async function getMediaRecord(id) {
   if (!id) return null;
   const db = await openDb();

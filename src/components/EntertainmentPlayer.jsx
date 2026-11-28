@@ -19,7 +19,7 @@ import {
   parseVimeoEmbed,
   parseYouTubeEmbed,
 } from '../lib/urlParsers';
-import { SOURCE_TYPE_META, STREAM_QUALITY_OPTIONS } from '../data/defaults';
+import { SOURCE_TYPE_META, STREAM_FPS_OPTIONS, STREAM_QUALITY_OPTIONS } from '../data/defaults';
 
 function postYouTubeCmd(iframeEl, func, args = []) {
   try {
@@ -35,8 +35,10 @@ function postYouTubeCmd(iframeEl, func, args = []) {
 export default React.memo(function EntertainmentPlayer({
   channel,
   muted,
-  streamQuality = '720p',
+  streamQuality = '480p',
+  streamMaxFps = '30',
   onCycleQuality,
+  onCycleFps,
   onToggleAudio,
   onPrevChannel,
   onNextChannel,
@@ -49,6 +51,7 @@ export default React.memo(function EntertainmentPlayer({
   logoSizePx = 104,
   logoOpacity = 62,
 }) {
+  const stageRef = useRef(null);
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const iframeRef = useRef(null);
@@ -56,6 +59,7 @@ export default React.memo(function EntertainmentPlayer({
   const initialMutedRef = useRef(muted);
   const latestMutedRef = useRef(muted);
   latestMutedRef.current = muted;
+  const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
   const [resolvedUrl, setResolvedUrl] = useState('');
   const [status, setStatus] = useState('loading'); // 'loading' | 'playing' | 'error'
   const [errorMsg, setErrorMsg] = useState('');
@@ -64,6 +68,27 @@ export default React.memo(function EntertainmentPlayer({
   const [hudVisible, setHudVisible] = useState(true);
   const hudTimerRef = useRef(null);
   const stallTimerRef = useRef(null);
+
+  // Track container dimensions so YouTube iframe can be physically viewport-capped
+  // (modern YouTube ignores vq= and decides resolution/60fps from physical iframe size * dpr!)
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize((prev) =>
+          Math.abs(prev.w - rect.width) > 4 || Math.abs(prev.h - rect.height) > 4
+            ? { w: Math.round(rect.width), h: Math.round(rect.height) }
+            : prev
+        );
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const clearStallTimer = () => {
     if (stallTimerRef.current) {
@@ -123,29 +148,73 @@ export default React.memo(function EntertainmentPlayer({
     };
   }, [channel?.id, channel?.url, channel?.mediaId, reloadNonce]);
 
-  // Apply HLS quality cap dynamically whenever streamQuality changes
-  const applyHlsQualityCap = (hls, quality) => {
+  // Apply HLS quality + FPS cap dynamically whenever streamQuality or streamMaxFps changes
+  const applyHlsQualityCap = (hls, quality, fpsId) => {
     if (!hls || !Array.isArray(hls.levels) || hls.levels.length === 0) return;
-    if (quality === 'max' || quality === 'auto') {
+
+    const maxFpsNum = fpsId === '24' ? 25 : fpsId === '30' ? 32 : 999;
+    const maxHeight =
+      quality === '360p'
+        ? 360
+        : quality === '480p'
+          ? 480
+          : quality === '720p'
+            ? 720
+            : 9999;
+
+    const hasResCap = quality === '360p' || quality === '480p' || quality === '720p';
+    const hasFpsCap = maxFpsNum < 60;
+
+    if (!hasResCap && !hasFpsCap) {
       hls.autoLevelCapping = -1;
+      hls.nextLevel = -1;
       return;
     }
-    const maxHeight = quality === '480p' ? 480 : 720;
+
+    const getFps = (lvl) => {
+      const raw = lvl?.frameRate || parseFloat(lvl?.attrs?.['FRAME-RATE'] || '0');
+      return Number.isFinite(raw) && raw > 0 ? raw : 30;
+    };
+
+    // 1. Prefer levels matching BOTH resolution cap AND FPS cap
     let bestIdx = -1;
+    let bestScore = -1;
     hls.levels.forEach((lvl, idx) => {
-      if (lvl.height && lvl.height <= maxHeight) {
-        bestIdx = idx;
+      const h = lvl.height || 0;
+      const fps = getFps(lvl);
+      if ((!hasResCap || h === 0 || h <= maxHeight) && (!hasFpsCap || fps <= maxFpsNum)) {
+        const score = h * 100000 + (lvl.bitrate || 0) / 1000;
+        if (score >= bestScore) {
+          bestScore = score;
+          bestIdx = idx;
+        }
       }
     });
-    // Fallback to lowest available level if all levels exceed cap
-    hls.autoLevelCapping = bestIdx >= 0 ? bestIdx : 0;
+
+    // 2. Fallback: match resolution cap alone if stream only has 60fps variants
+    if (bestIdx < 0 && hasResCap) {
+      hls.levels.forEach((lvl, idx) => {
+        const h = lvl.height || 0;
+        if (h > 0 && h <= maxHeight) {
+          bestIdx = idx;
+        }
+      });
+    }
+
+    // 3. Fallback: lowest level available
+    const finalIdx = bestIdx >= 0 ? bestIdx : 0;
+    hls.autoLevelCapping = finalIdx;
+    // Immediately drop down if currently decoding a higher-FPS or higher-res level
+    if (hls.currentLevel > finalIdx || (hasFpsCap && getFps(hls.levels[hls.currentLevel]) > maxFpsNum)) {
+      hls.nextLevel = finalIdx;
+    }
   };
 
   useEffect(() => {
     if (hlsRef.current) {
-      applyHlsQualityCap(hlsRef.current, streamQuality);
+      applyHlsQualityCap(hlsRef.current, streamQuality, streamMaxFps);
     }
-  }, [streamQuality]);
+  }, [streamQuality, streamMaxFps]);
 
   // HLS & Direct Video playback engine (anti-stutter ABR + Wi-Fi jitter cushion)
   useEffect(() => {
@@ -184,11 +253,13 @@ export default React.memo(function EntertainmentPlayer({
 
       if (Hls.isSupported()) {
         const startBitrate =
-          streamQuality === '480p'
-            ? 850000
-            : streamQuality === '720p'
-              ? 2000000
-              : 3200000;
+          streamQuality === '360p'
+            ? 500000
+            : streamQuality === '480p'
+              ? 850000
+              : streamQuality === '720p'
+                ? 1800000
+                : 3000000;
 
         hls = new Hls({
           enableWorker: true,
@@ -196,11 +267,16 @@ export default React.memo(function EntertainmentPlayer({
           capLevelToPlayerSize: streamQuality !== 'max',
           startLevel: -1,
           abrEwmaDefaultEstimate: startBitrate,
-          liveSyncDurationCount: 4,
-          liveMaxLatencyDurationCount: 10,
-          maxBufferLength: 30,
+          abrBandWidthFactor: 0.8,
+          abrBandWidthUpFactor: 0.6,
+          liveSyncDurationCount: 5,
+          liveMaxLatencyDurationCount: 12,
+          maxBufferLength: 35,
           maxMaxBufferLength: 60,
           backBufferLength: 8,
+          maxAudioFramesDrift: 4,
+          maxBufferHole: 1.0,
+          highBufferWatchdogPeriod: 3,
           maxStarvationDelay: 4,
           nudgeMaxRetry: 10,
           fragLoadingMaxRetry: 6,
@@ -216,7 +292,7 @@ export default React.memo(function EntertainmentPlayer({
             clearTimeout(retryTimeout);
             retryTimeout = null;
           }
-          applyHlsQualityCap(hls, streamQuality);
+          applyHlsQualityCap(hls, streamQuality, streamMaxFps);
           setStatus('playing');
           setErrorMsg('');
           tryPlay();
@@ -233,7 +309,8 @@ export default React.memo(function EntertainmentPlayer({
         hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
           const lvl = hls.levels?.[data.level];
           if (lvl?.height) {
-            setLiveResLabel(`${lvl.height}p`);
+            const fps = Math.round(lvl.frameRate || parseFloat(lvl.attrs?.['FRAME-RATE'] || '0'));
+            setLiveResLabel(fps > 0 ? `${lvl.height}p·${fps}fps` : `${lvl.height}p`);
           }
         });
 
@@ -304,13 +381,15 @@ export default React.memo(function EntertainmentPlayer({
     if (channel?.type !== 'youtube') return;
 
     const ytQuality =
-      streamQuality === '480p'
-        ? 'large'
-        : streamQuality === '720p'
-          ? 'hd720'
-          : streamQuality === 'max'
-            ? 'hd1080'
-            : 'default';
+      streamQuality === '360p'
+        ? 'medium'
+        : streamQuality === '480p'
+          ? 'large'
+          : streamQuality === '720p'
+            ? 'hd720'
+            : streamQuality === 'max'
+              ? 'hd1080'
+              : 'default';
 
     if (iframeRef.current) {
       postYouTubeCmd(iframeRef.current, 'setPlaybackQuality', [ytQuality]);
@@ -422,6 +501,41 @@ export default React.memo(function EntertainmentPlayer({
   const meta = SOURCE_TYPE_META[channel?.type] || SOURCE_TYPE_META.hls;
   const qualityMeta =
     STREAM_QUALITY_OPTIONS.find((q) => q.id === streamQuality) || STREAM_QUALITY_OPTIONS[0];
+  const fpsMeta =
+    STREAM_FPS_OPTIONS.find((f) => f.id === streamMaxFps) || STREAM_FPS_OPTIONS[0];
+
+  // Physical viewport cap for YouTube iframe so YouTube's ABR truly serves 360p/480p (30fps)
+  // instead of ignoring vq= and sending 1080p60/720p60!
+  const ytFrameStyle = useMemo(() => {
+    if (channel?.type !== 'youtube' || stageSize.w <= 0 || stageSize.h <= 0) {
+      return undefined;
+    }
+    const dpr = typeof window !== 'undefined' ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
+    let maxPhysWidth = 0;
+    if (streamQuality === '360p') {
+      maxPhysWidth = 520;
+    } else if (streamQuality === '480p') {
+      maxPhysWidth = 720;
+    } else if (streamQuality === '720p') {
+      // If user capped FPS to 24/30 on YouTube, keep physical width below 720p60 trigger threshold
+      maxPhysWidth = streamMaxFps === '60' ? 1200 : 820;
+    } else if (streamMaxFps === '24' || streamMaxFps === '30') {
+      maxPhysWidth = 820;
+    }
+
+    if (!maxPhysWidth) return undefined;
+    const targetCssWidth = Math.max(360, Math.round(maxPhysWidth / dpr));
+    if (stageSize.w <= targetCssWidth) return undefined;
+
+    const scale = stageSize.w / targetCssWidth;
+    const targetCssHeight = Math.ceil(stageSize.h / scale);
+    return {
+      width: `${targetCssWidth}px`,
+      height: `${targetCssHeight}px`,
+      transform: `scale(${scale})`,
+      transformOrigin: 'top left',
+    };
+  }, [channel?.type, streamQuality, streamMaxFps, stageSize.w, stageSize.h]);
 
   const logoPosClass =
     logoOverlayPosition === 'top-left'
@@ -453,9 +567,9 @@ export default React.memo(function EntertainmentPlayer({
 
   return (
     <div
+      ref={stageRef}
       onMouseMove={bumpHud}
       onClick={bumpHud}
-      style={{ transform: 'translateZ(0)' }}
       className="group relative h-full w-full overflow-hidden rounded-2xl bg-black border border-white/10 shadow-2xl shadow-black/50"
     >
       {/* HLS & Direct MP4 Video */}
@@ -489,10 +603,11 @@ export default React.memo(function EntertainmentPlayer({
       {(channel.type === 'youtube' || channel.type === 'iframe') && iframeSrc && (
         <iframe
           ref={iframeRef}
-          key={`${channel.id}_${streamQuality}_${reloadNonce}`}
+          key={`${channel.id}_${streamQuality}_${streamMaxFps}_${reloadNonce}`}
           src={iframeSrc}
           title={channel.name}
-          className="h-full w-full border-0 bg-black"
+          style={ytFrameStyle}
+          className={ytFrameStyle ? 'block border-0 bg-black' : 'h-full w-full border-0 bg-black'}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
           allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
@@ -511,13 +626,15 @@ export default React.memo(function EntertainmentPlayer({
               setTimeout(() => {
                 postYouTubeCmd(iframeRef.current, latestMutedRef.current ? 'mute' : 'unMute');
                 const ytQ =
-                  streamQuality === '480p'
-                    ? 'large'
-                    : streamQuality === '720p'
-                      ? 'hd720'
-                      : streamQuality === 'max'
-                        ? 'hd1080'
-                        : 'default';
+                  streamQuality === '360p'
+                    ? 'medium'
+                    : streamQuality === '480p'
+                      ? 'large'
+                      : streamQuality === '720p'
+                        ? 'hd720'
+                        : streamQuality === 'max'
+                          ? 'hd1080'
+                          : 'default';
                 if (ytQ !== 'default') {
                   postYouTubeCmd(iframeRef.current, 'setPlaybackQuality', [ytQ]);
                   postYouTubeCmd(iframeRef.current, 'setPlaybackQualityRange', [ytQ, ytQ]);
@@ -690,11 +807,21 @@ export default React.memo(function EntertainmentPlayer({
               <button
                 type="button"
                 onClick={onCycleQuality}
-                title="Cambiar calidad de fluidez (720p / 480p / Auto / 1080p)"
+                title="Cambiar calidad de fluidez (480p / 360p / 720p / Auto / 1080p)"
                 className="flex h-8 items-center gap-1 rounded-lg bg-emerald-400/18 border border-emerald-400/35 px-2.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-400/28 transition"
               >
                 <Gauge className="h-3.5 w-3.5" />
                 <span>{qualityMeta.short}</span>
+              </button>
+            )}
+            {onCycleFps && (channel.type === 'hls' || channel.type === 'youtube') && (
+              <button
+                type="button"
+                onClick={onCycleFps}
+                title="Cambiar límite de FPS (30fps / 24fps / 60fps)"
+                className="flex h-8 items-center rounded-lg bg-amber-400/16 border border-amber-400/35 px-2 text-[11px] font-bold text-amber-200 hover:bg-amber-400/28 transition"
+              >
+                <span>{fpsMeta.short}</span>
               </button>
             )}
             <button
