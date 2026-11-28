@@ -1,21 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
+  Download,
   Expand,
   Film,
   Gauge,
+  HardDrive,
   Sparkles,
   Upload,
   Volume2,
   VolumeX,
   Wifi,
 } from 'lucide-react';
-import { getMediaObjectUrl } from '../lib/mediaDb';
-import { normalizeGoogleDriveUrl } from '../lib/urlParsers';
+import { formatBytes } from '../lib/mediaDb';
 import {
+  downloadMediaToSystem,
   extractPromoKeyframes,
   getOptimizedPromoVideo,
-  resolveCachedPromoUrl,
+  resolveLocalPromoSource,
 } from '../lib/promoOptimizer';
 import { PROMO_QUALITY_OPTIONS } from '../data/defaults';
 import QrCodeBox from './QrCodeBox';
@@ -29,6 +31,7 @@ export default React.memo(function PromoPlayer({
   muted = true,
   promoVideoMode = 'hd',
   onCyclePromoMode,
+  onPromoSavedLocal,
   isFullscreen = false,
   compact = false,
   onOpenPromoManager,
@@ -42,6 +45,8 @@ export default React.memo(function PromoPlayer({
 
   const [index, setIndex] = useState(0);
   const [resolvedUrl, setResolvedUrl] = useState('');
+  const [isPlayingLocal, setIsPlayingLocal] = useState(false);
+  const [downloadState, setDownloadState] = useState(null); // { pct, downloadedBytes, totalBytes } | null
   const [slideFrames, setSlideFrames] = useState([]);
   const [slideIdx, setSlideIdx] = useState(0);
   const [optimizingPct, setOptimizingPct] = useState(0);
@@ -49,6 +54,8 @@ export default React.memo(function PromoPlayer({
   const videoRef = useRef(null);
   const progressBarRef = useRef(null);
   const lastProgressTickRef = useRef(0);
+  const onPromoSavedLocalRef = useRef(onPromoSavedLocal);
+  onPromoSavedLocalRef.current = onPromoSavedLocal;
 
   const safeIndex = activePromos.length > 0 ? index % activePromos.length : 0;
   const current = activePromos[safeIndex] || null;
@@ -64,10 +71,13 @@ export default React.memo(function PromoPlayer({
     setIndex((prev) => (prev + 1) % activePromos.length);
   };
 
-  // Resolve local IndexedDB Blob or cached remote URL, and apply selected quality/FPS mode
+  // Resolve local system file first; if remote URL, download ONCE asynchronously into
+  // permanent storage so playback NEVER interrupts live TV/YouTube streams!
   useEffect(() => {
     let active = true;
     setResolvedUrl('');
+    setIsPlayingLocal(false);
+    setDownloadState(null);
     setSlideFrames([]);
     setSlideIdx(0);
     setOptimizingPct(0);
@@ -79,15 +89,33 @@ export default React.memo(function PromoPlayer({
     async function load() {
       if (!current || current.kind === 'card') return;
 
-      let baseUrl = '';
-      if (current.mediaId) {
-        baseUrl = (await getMediaObjectUrl(current.mediaId)) || '';
-      } else {
-        const normalized = normalizeGoogleDriveUrl(current.url || '');
-        baseUrl =
-          current.kind === 'video'
-            ? await resolveCachedPromoUrl(normalized)
-            : normalized;
+      const resolved = await resolveLocalPromoSource(current);
+      if (!active) return;
+
+      let baseUrl = resolved.url;
+      let savedLocally = resolved.isLocal;
+
+      // If promo is still only a remote URL, download it permanently to the system ONCE!
+      if (!savedLocally && baseUrl && (baseUrl.startsWith('http://') || baseUrl.startsWith('https://'))) {
+        setDownloadState({ pct: 0, downloadedBytes: 0, totalBytes: 0 });
+        const dl = await downloadMediaToSystem(baseUrl, {
+          title: current.title || 'promo',
+          kind: current.kind === 'image' ? 'promo-img' : 'promo',
+          onProgress: (st) => {
+            if (active) setDownloadState(st);
+          },
+        });
+        if (!active) return;
+        setDownloadState(null);
+        if (dl.ok && dl.localUrl) {
+          baseUrl = dl.localUrl;
+          savedLocally = true;
+          onPromoSavedLocalRef.current?.(current.id, {
+            mediaId: dl.mediaId || '',
+            localNativePath: dl.localNativePath || '',
+            localSizeBytes: dl.size || 0,
+          });
+        }
       }
 
       if (!active || !baseUrl) {
@@ -95,12 +123,14 @@ export default React.memo(function PromoPlayer({
         return;
       }
 
+      setIsPlayingLocal(savedLocally);
+
       if (current.kind !== 'video' || effectivePromoMode === 'hd') {
         setResolvedUrl(baseUrl);
         return;
       }
 
-      const cacheKey = current.mediaId || current.url || current.id;
+      const cacheKey = current.mediaId || current.localNativePath || current.url || current.id;
 
       // Mode: Zero-decoder HD Keyframe Slides (frees 100% of 2nd video decoder in split-screen!)
       if (effectivePromoMode === 'slides') {
@@ -135,7 +165,14 @@ export default React.memo(function PromoPlayer({
     return () => {
       active = false;
     };
-  }, [current?.id, current?.mediaId, current?.url, current?.kind, effectivePromoMode]);
+  }, [
+    current?.id,
+    current?.mediaId,
+    current?.localNativePath,
+    current?.url,
+    current?.kind,
+    effectivePromoMode,
+  ]);
 
   // Zero-decoder keyframe slideshow timer (when effectivePromoMode === 'slides')
   useEffect(() => {
@@ -313,6 +350,24 @@ export default React.memo(function PromoPlayer({
                   }
                 }}
               />
+            ) : downloadState ? (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 p-5 text-center bg-slate-950">
+                <Download className="h-7 w-7 text-cyan-300" />
+                <p className="text-xs font-bold text-white">
+                  Guardando video promo en el sistema...
+                </p>
+                <div className="w-44 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-cyan-400 transition-all duration-200"
+                    style={{ width: `${Math.max(8, downloadState.pct || 0)}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  {downloadState.pct > 0
+                    ? `${downloadState.pct}%${downloadState.totalBytes ? ` · ${formatBytes(downloadState.downloadedBytes)} / ${formatBytes(downloadState.totalBytes)}` : ''}`
+                    : 'Descargando una sola vez para 0 cortes en vivo'}
+                </p>
+              </div>
             ) : (
               <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
                 Cargando video promocional...
@@ -320,11 +375,17 @@ export default React.memo(function PromoPlayer({
             )}
 
             {/* Optional subtle overlay badge on video */}
-            {(current.badge || optimizingPct > 0 || optimizedTag) && !compact && (
+            {(current.badge || optimizingPct > 0 || optimizedTag || isPlayingLocal) && !compact && (
               <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
                 {current.badge && (
                   <div className="rounded-full bg-black/65 border border-white/15 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-cyan-200">
                     {current.badge}
+                  </div>
+                )}
+                {isPlayingLocal && (
+                  <div className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-200">
+                    <HardDrive className="h-2.5 w-2.5" />
+                    <span>Local</span>
                   </div>
                 )}
                 {optimizingPct > 0 ? (

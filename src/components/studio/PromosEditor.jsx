@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
+  CloudDownload,
+  Download,
   Eye,
   EyeOff,
   Film,
@@ -19,12 +22,17 @@ import {
   deleteMediaFile,
   formatBytes,
   getMediaObjectUrl,
-  getStorageInfo,
   saveMediaFile,
 } from '../../lib/mediaDb';
 import { PROMO_QUALITY_OPTIONS } from '../../data/defaults';
-import { getOptimizedPromoVideo, resolveCachedPromoUrl } from '../../lib/promoOptimizer';
-import { normalizeGoogleDriveUrl } from '../../lib/urlParsers';
+import {
+  deleteNativeMediaIfAny,
+  downloadMediaToSystem,
+  getCombinedStorageInfo,
+  getOptimizedPromoVideo,
+  isPromoSavedLocally,
+  resolveLocalPromoSource,
+} from '../../lib/promoOptimizer';
 
 const CARD_GRADIENTS = [
   { name: 'Océano Nexora', css: 'linear-gradient(155deg, #0c2340 0%, #0b3a4a 48%, #071322 100%)' },
@@ -40,6 +48,9 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
   const [urlKind, setUrlKind] = useState('video');
   const [urlTitle, setUrlTitle] = useState('');
   const [urlDuration, setUrlDuration] = useState(12);
+  const [urlSaveLocal, setUrlSaveLocal] = useState(true);
+  const [downloadProgressMsg, setDownloadProgressMsg] = useState('');
+  const [downloadingPromoId, setDownloadingPromoId] = useState('');
 
   // Card builder state
   const [cardTitle, setCardTitle] = useState('');
@@ -57,6 +68,123 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
   const [feedback, setFeedback] = useState('');
   const [storageInfo, setStorageInfo] = useState(null);
 
+  const refreshStorage = () => {
+    getCombinedStorageInfo().then(setStorageInfo).catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshStorage();
+  }, [config.promos.length]);
+
+  const showMsg = (msg) => {
+    setFeedback(msg);
+    setTimeout(() => setFeedback(''), 6000);
+  };
+
+  const remoteUnstoredPromos = config.promos.filter(
+    (p) => (p.kind === 'video' || p.kind === 'image') && p.url && !isPromoSavedLocally(p)
+  );
+
+  const handleSaveSinglePromoLocal = async (item) => {
+    if (!item?.url || busy) return;
+    setBusy(true);
+    setDownloadingPromoId(item.id);
+    setDownloadProgressMsg(`Descargando "${item.title || 'Promo'}" al sistema...`);
+    try {
+      const res = await downloadMediaToSystem(item.url, {
+        title: item.title || 'promo',
+        kind: item.kind === 'image' ? 'promo-img' : 'promo',
+        onProgress: ({ pct, downloadedBytes, totalBytes }) => {
+          const sizeStr = totalBytes
+            ? ` (${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)})`
+            : downloadedBytes
+              ? ` (${formatBytes(downloadedBytes)})`
+              : '';
+          setDownloadProgressMsg(
+            `Descargando "${item.title || 'Promo'}": ${pct > 0 ? `${pct}%` : '...'}${sizeStr}`
+          );
+        },
+      });
+      if (res.ok) {
+        onChange({
+          ...config,
+          promos: config.promos.map((p) =>
+            p.id === item.id
+              ? {
+                  ...p,
+                  mediaId: res.mediaId || p.mediaId || '',
+                  localNativePath: res.localNativePath || p.localNativePath || '',
+                  localSizeBytes: res.size || p.localSizeBytes || 0,
+                }
+              : p
+          ),
+        });
+        refreshStorage();
+        showMsg(
+          `"${item.title || 'Promocional'}" quedó guardado permanentemente en el sistema (${formatBytes(res.size)}). Ya no interrumpirá tu stream.`
+        );
+      } else {
+        showMsg(res.error || 'No se pudo descargar el archivo desde esa URL.');
+      }
+    } finally {
+      setDownloadingPromoId('');
+      setDownloadProgressMsg('');
+      setBusy(false);
+    }
+  };
+
+  const handleSaveAllRemotePromosLocal = async () => {
+    if (remoteUnstoredPromos.length === 0 || busy) return;
+    setBusy(true);
+    let savedCount = 0;
+    let updatedPromos = [...config.promos];
+    try {
+      for (let i = 0; i < remoteUnstoredPromos.length; i += 1) {
+        const item = remoteUnstoredPromos[i];
+        setDownloadingPromoId(item.id);
+        setDownloadProgressMsg(
+          `Guardando ${i + 1}/${remoteUnstoredPromos.length}: "${item.title || 'Promo'}"...`
+        );
+        const res = await downloadMediaToSystem(item.url, {
+          title: item.title || 'promo',
+          kind: item.kind === 'image' ? 'promo-img' : 'promo',
+          onProgress: ({ pct, downloadedBytes, totalBytes }) => {
+            const sizeStr = totalBytes
+              ? ` · ${formatBytes(downloadedBytes)}/${formatBytes(totalBytes)}`
+              : '';
+            setDownloadProgressMsg(
+              `Guardando ${i + 1}/${remoteUnstoredPromos.length} (${pct > 0 ? `${pct}%` : '...'}${sizeStr})`
+            );
+          },
+        });
+        if (res.ok) {
+          savedCount += 1;
+          updatedPromos = updatedPromos.map((p) =>
+            p.id === item.id
+              ? {
+                  ...p,
+                  mediaId: res.mediaId || p.mediaId || '',
+                  localNativePath: res.localNativePath || p.localNativePath || '',
+                  localSizeBytes: res.size || p.localSizeBytes || 0,
+                }
+              : p
+          );
+          onChange({ ...config, promos: updatedPromos });
+        }
+      }
+      refreshStorage();
+      showMsg(
+        savedCount > 0
+          ? `¡Listo! Se guardaron ${savedCount} de ${remoteUnstoredPromos.length} promocional(es) en el sistema. Ahora corren 100% locales sin gastar Wi-Fi.`
+          : 'El servidor remoto bloqueó la descarga desde navegador (CORS). En tu APK Android TV se descargarán automáticamente sin bloqueo.'
+      );
+    } finally {
+      setDownloadingPromoId('');
+      setDownloadProgressMsg('');
+      setBusy(false);
+    }
+  };
+
   const handleBatchOptimizePromos = async (targetMode) => {
     const videoPromos = config.promos.filter((p) => p.kind === 'video' && p.enabled !== false);
     if (videoPromos.length === 0) {
@@ -69,14 +197,17 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
       for (let i = 0; i < videoPromos.length; i += 1) {
         const item = videoPromos[i];
         setOptimizingMsg(`Optimizando video ${i + 1}/${videoPromos.length}: ${item.title || 'Promo'}...`);
-        let srcUrl = '';
-        if (item.mediaId) {
-          srcUrl = (await getMediaObjectUrl(item.mediaId)) || '';
-        } else if (item.url) {
-          srcUrl = await resolveCachedPromoUrl(normalizeGoogleDriveUrl(item.url));
+        const resolved = await resolveLocalPromoSource(item);
+        let srcUrl = resolved.url;
+        if (!resolved.isLocal && item.url) {
+          const dl = await downloadMediaToSystem(item.url, {
+            title: item.title || 'promo',
+            kind: 'promo',
+          });
+          if (dl.ok && dl.localUrl) srcUrl = dl.localUrl;
         }
         if (!srcUrl) continue;
-        const cacheKey = item.mediaId || item.url || item.id;
+        const cacheKey = item.mediaId || item.localNativePath || item.url || item.id;
         const res = await getOptimizedPromoVideo(cacheKey, srcUrl, targetMode, (pct) => {
           setOptimizingMsg(`Optimizando ${i + 1}/${videoPromos.length} (${pct}%)...`);
         });
@@ -86,25 +217,12 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
       showMsg(
         okCount > 0
           ? `Se optimizaron ${okCount} video(s) promocionales a ${targetMode === '360p15' ? '360p · 15 FPS' : '480p · 24 FPS'} y quedaron guardados en caché local.`
-          : 'No se pudo recodificar el video remoto por restricciones CORS; usa el modo "Cuadros HD" o sube el MP4 localmente.'
+          : 'No se pudo recodificar el video remoto por restricciones CORS; guárdalo primero en el sistema o usa "Cuadros HD".'
       );
     } finally {
       setOptimizingMsg('');
       setBusy(false);
     }
-  };
-
-  const refreshStorage = () => {
-    getStorageInfo().then(setStorageInfo).catch(() => {});
-  };
-
-  useEffect(() => {
-    refreshStorage();
-  }, [config.promos.length]);
-
-  const showMsg = (msg) => {
-    setFeedback(msg);
-    setTimeout(() => setFeedback(''), 4500);
   };
 
   const handleUploadLocalFiles = async (e) => {
@@ -142,18 +260,67 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
     }
   };
 
-  const handleAddUrlPromo = (e) => {
+  const handleAddUrlPromo = async (e) => {
     e.preventDefault();
-    if (!urlInput.trim()) {
-      showMsg('Pega un enlace de video MP4, imagen o archivo público de Google Drive.');
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      showMsg('Pega un enlace de video MP4, imagen o archivo público de Google Drive / GitHub.');
       return;
     }
+
+    const title =
+      urlTitle.trim() || (urlKind === 'video' ? 'Video Promocional' : 'Banner Promocional');
+
+    let localMeta = { mediaId: '', localNativePath: '', localSizeBytes: 0 };
+    let note = 'Promocional por enlace agregado al carrusel.';
+
+    if (urlSaveLocal) {
+      setBusy(true);
+      setDownloadProgressMsg(`Descargando "${title}" para guardarlo en el sistema...`);
+      try {
+        const res = await downloadMediaToSystem(trimmed, {
+          title,
+          kind: urlKind === 'image' ? 'promo-img' : 'promo',
+          onProgress: ({ pct, downloadedBytes, totalBytes }) => {
+            const sizeStr = totalBytes
+              ? ` (${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)})`
+              : downloadedBytes
+                ? ` (${formatBytes(downloadedBytes)})`
+                : '';
+            setDownloadProgressMsg(
+              `Descargando "${title}": ${pct > 0 ? `${pct}%` : '...'}${sizeStr}`
+            );
+          },
+        });
+        if (res.ok) {
+          localMeta = {
+            mediaId: res.mediaId || '',
+            localNativePath: res.localNativePath || '',
+            localSizeBytes: res.size || 0,
+          };
+          note = `¡Descargado y guardado en el sistema (${formatBytes(res.size)})! Ahora se reproducirá 100% local sin interrumpir YouTube ni TV.`;
+        } else if (res.corsBlocked) {
+          note =
+            'Agregado con su URL. En navegador de PC el servidor bloqueó la descarga directa (CORS), pero en tu APK de Android TV se descargará y guardará automáticamente al sistema.';
+        } else {
+          showMsg(res.error || 'No se pudo descargar el archivo desde esa URL.');
+          return;
+        }
+      } finally {
+        setDownloadProgressMsg('');
+        setBusy(false);
+      }
+    }
+
     const newItem = {
       id: `promo_url_${Date.now()}`,
       kind: urlKind,
-      title: urlTitle.trim() || (urlKind === 'video' ? 'Video Promocional' : 'Banner Promocional'),
+      title,
       badge: urlKind === 'video' ? 'VIDEO PROMO' : 'PROMOCIÓN',
-      url: urlInput.trim(),
+      url: trimmed,
+      mediaId: localMeta.mediaId,
+      localNativePath: localMeta.localNativePath,
+      localSizeBytes: localMeta.localSizeBytes,
       fit: 'cover',
       durationSec: Number(urlDuration) || 12,
       enabled: true,
@@ -164,7 +331,8 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
     });
     setUrlInput('');
     setUrlTitle('');
-    showMsg('Promocional por enlace agregado al carrusel.');
+    refreshStorage();
+    showMsg(note);
   };
 
   const handleAddCardPromo = (e) => {
@@ -225,6 +393,9 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
     if (item.mediaId) {
       await deleteMediaFile(item.mediaId).catch(() => {});
     }
+    if (item.localNativePath) {
+      deleteNativeMediaIfAny(item.localNativePath);
+    }
     onChange({
       ...config,
       promos: config.promos.filter((p) => p.id !== item.id),
@@ -255,6 +426,38 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
       {feedback && (
         <div className="rounded-xl bg-cyan-500/15 border border-cyan-400/40 px-4 py-2.5 text-xs font-medium text-cyan-100">
           {feedback}
+        </div>
+      )}
+
+      {downloadProgressMsg && (
+        <div className="flex items-center gap-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 px-4 py-2.5 text-xs font-semibold text-amber-100">
+          <Download className="h-4 w-4 shrink-0 text-amber-300" />
+          <span>{downloadProgressMsg}</span>
+        </div>
+      )}
+
+      {remoteUnstoredPromos.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/35 bg-cyan-500/10 p-3.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CloudDownload className="h-5 w-5 shrink-0 text-cyan-300" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white">
+                {remoteUnstoredPromos.length} promocional(es) cargando desde URL remota
+              </p>
+              <p className="text-[11px] text-slate-300/85">
+                Descárgalos una sola vez al almacenamiento del sistema para que no consuman Wi-Fi ni interrumpan YouTube o TV en vivo.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleSaveAllRemotePromosLocal}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-50 transition"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{busy ? 'Descargando...' : 'Guardar todos en el sistema'}</span>
+          </button>
         </div>
       )}
 
@@ -392,17 +595,40 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
               type="url"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="Enlace directo HTTPS (.mp4 / .jpg) o enlace compartido de Google Drive"
+              placeholder="Enlace directo HTTPS (.mp4 / .jpg) o enlace compartido de Google Drive / GitHub"
               className="flex-1 rounded-xl bg-black/40 border border-white/12 px-3.5 py-2.5 text-xs text-white placeholder-slate-500"
             />
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-400 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-cyan-300"
+              disabled={busy}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-400 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-50"
             >
-              <Plus className="h-4 w-4" />
-              <span>Agregar</span>
+              {urlSaveLocal ? <Download className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              <span>
+                {busy
+                  ? 'Descargando...'
+                  : urlSaveLocal
+                    ? 'Descargar y Guardar'
+                    : 'Agregar URL'}
+              </span>
             </button>
           </div>
+          <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={urlSaveLocal}
+              onChange={(e) => setUrlSaveLocal(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-emerald-400"
+            />
+            <div>
+              <p className="text-xs font-bold text-emerald-200">
+                Descargar y guardar permanentemente en el sistema (Recomendado)
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Descarga el video/imagen una sola vez al almacenamiento interno para que reproduzca sin internet y nunca interrumpa tu stream de YouTube o TV.
+              </p>
+            </div>
+          </label>
         </form>
       )}
 
@@ -593,20 +819,49 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-white">
-                    {item.title || 'Promoción'}
-                  </p>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <p className="truncate text-sm font-semibold text-white">
+                      {item.title || 'Promoción'}
+                    </p>
+                    {(item.kind === 'video' || item.kind === 'image') &&
+                      (isPromoSavedLocally(item) ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                          <CheckCircle2 className="h-2.5 w-2.5" />
+                          <span>
+                            En sistema{item.localSizeBytes ? ` · ${formatBytes(item.localSizeBytes)}` : ''}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                          <span>URL remota</span>
+                        </span>
+                      ))}
+                  </div>
                   <p className="truncate text-[11px] text-slate-400">
                     {item.kind === 'video'
-                      ? `Video ${item.mediaId ? 'local' : 'URL'} · Ajuste: ${item.fit === 'contain' ? 'Completo' : 'Llenar'}`
+                      ? `Video ${isPromoSavedLocally(item) ? 'guardado local' : 'remoto'} · Ajuste: ${item.fit === 'contain' ? 'Completo' : 'Llenar'}`
                       : item.kind === 'image'
-                        ? `Imagen ${item.mediaId ? 'local' : 'URL'} · ${item.durationSec || 10}s`
+                        ? `Imagen ${isPromoSavedLocally(item) ? 'guardada local' : 'remota'} · ${item.durationSec || 10}s`
                         : `Tarjeta QR (${item.highlight || 'Promo'}) · ${item.durationSec || 10}s`}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                {(item.kind === 'video' || item.kind === 'image') &&
+                  item.url &&
+                  !isPromoSavedLocally(item) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSaveSinglePromoLocal(item)}
+                      title="Descargar y guardar permanentemente en el sistema"
+                      className="inline-flex items-center gap-1 rounded-lg bg-cyan-400/20 border border-cyan-400/40 px-2.5 py-1.5 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/30 disabled:opacity-50"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>{downloadingPromoId === item.id ? 'Bajando...' : 'Guardar'}</span>
+                    </button>
+                  )}
                 {(item.kind === 'video' || item.kind === 'image') && (
                   <button
                     type="button"

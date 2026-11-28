@@ -13,6 +13,7 @@
 
 import { DEFAULT_CONFIG } from '../data/defaults';
 import { getMediaRecord, saveMediaFile } from './mediaDb';
+import { downloadMediaToSystem } from './promoOptimizer';
 
 export const THEME_FORMAT = 'nexora-theme-pack';
 
@@ -145,6 +146,11 @@ export async function exportThemePackage(config, onProgress) {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'nexora-tema';
 
+  const portableConfig = structuredClone(config);
+  if (Array.isArray(portableConfig.promos)) {
+    portableConfig.promos = portableConfig.promos.map(({ localNativePath, ...rest }) => rest);
+  }
+
   const bundle = {
     format: THEME_FORMAT,
     schemaVersion: 2,
@@ -152,7 +158,7 @@ export async function exportThemePackage(config, onProgress) {
     themeName: config.businessName || 'Mi Tema Nexora',
     mediaCount: bundledCount,
     totalMediaBytes: totalBytes,
-    config: structuredClone(config),
+    config: portableConfig,
     media: mediaMap,
   };
 
@@ -231,6 +237,7 @@ export async function importThemeFromText(text, onProgress) {
       ? rawConfig.promos.map((p) => ({
           ...p,
           mediaId: p.mediaId ? remapId(p.mediaId) : undefined,
+          localNativePath: undefined,
         }))
       : structuredClone(DEFAULT_CONFIG.promos),
     galleryItems: Array.isArray(rawConfig.galleryItems)
@@ -240,6 +247,35 @@ export async function importThemeFromText(text, onProgress) {
         }))
       : structuredClone(DEFAULT_CONFIG.galleryItems),
   };
+
+  // Pre-download any remote URL promo videos/images permanently into system storage
+  // BEFORE playback starts so they NEVER interrupt YouTube or TV streams!
+  const remotePromos = nextConfig.promos.filter(
+    (p) => (p.kind === 'video' || p.kind === 'image') && p.url && !p.mediaId && !p.localNativePath
+  );
+  for (let i = 0; i < remotePromos.length; i += 1) {
+    const promo = remotePromos[i];
+    onProgress?.(
+      `Guardando promo ${i + 1} de ${remotePromos.length} en el sistema (${promo.title || 'video'})...`
+    );
+    const dl = await downloadMediaToSystem(promo.url, {
+      title: promo.title || `promo_${i + 1}`,
+      kind: promo.kind === 'image' ? 'promo-img' : 'promo',
+      onProgress: ({ pct }) => {
+        if (pct > 0) {
+          onProgress?.(
+            `Guardando promo ${i + 1} de ${remotePromos.length} en el sistema (${pct}%)...`
+          );
+        }
+      },
+    }).catch(() => ({ ok: false }));
+    if (dl?.ok) {
+      promo.mediaId = dl.mediaId || promo.mediaId || '';
+      promo.localNativePath = dl.localNativePath || '';
+      promo.localSizeBytes = dl.size || 0;
+      restoredMediaCount += 1;
+    }
+  }
 
   return {
     config: nextConfig,

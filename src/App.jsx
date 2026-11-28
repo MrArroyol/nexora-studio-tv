@@ -355,6 +355,31 @@ export default function App() {
     []
   );
 
+  // Persist locally-downloaded promo path/mediaId back into config so it NEVER re-downloads!
+  const handlePromoSavedLocal = useCallback((promoId, localMeta) => {
+    if (!promoId || (!localMeta?.mediaId && !localMeta?.localNativePath)) return;
+    setConfig((prev) => {
+      let changed = false;
+      const nextPromos = prev.promos.map((item) => {
+        if (item.id !== promoId) return item;
+        if (
+          (localMeta.mediaId && item.mediaId === localMeta.mediaId) ||
+          (localMeta.localNativePath && item.localNativePath === localMeta.localNativePath)
+        ) {
+          return item;
+        }
+        changed = true;
+        return {
+          ...item,
+          mediaId: localMeta.mediaId || item.mediaId || '',
+          localNativePath: localMeta.localNativePath || item.localNativePath || '',
+          localSizeBytes: localMeta.localSizeBytes || item.localSizeBytes || 0,
+        };
+      });
+      return changed ? { ...prev, promos: nextPromos } : prev;
+    });
+  }, []);
+
   const applyImportedThemeResult = (res) => {
     setConfig(res.config);
     setShowFirstRunImport(false);
@@ -625,6 +650,7 @@ export default function App() {
                       muted={promoMuted}
                       promoVideoMode={config.promoVideoMode || 'hd'}
                       onCyclePromoMode={cyclePromoVideoMode}
+                      onPromoSavedLocal={handlePromoSavedLocal}
                       onOpenPromoManager={handleOpenPromos}
                       onToggleFullscreenPromo={triggerTakeover}
                       onTogglePromoAudio={handleTogglePromoAudio}
@@ -649,6 +675,7 @@ export default function App() {
                       muted={promoMuted}
                       promoVideoMode={config.promoVideoMode || 'hd'}
                       onCyclePromoMode={cyclePromoVideoMode}
+                      onPromoSavedLocal={handlePromoSavedLocal}
                       onOpenPromoManager={handleOpenPromos}
                       onToggleFullscreenPromo={triggerTakeover}
                       onTogglePromoAudio={handleTogglePromoAudio}
@@ -713,6 +740,7 @@ export default function App() {
                       muted={promoMuted}
                       promoVideoMode={config.promoVideoMode || 'hd'}
                       onCyclePromoMode={cyclePromoVideoMode}
+                      onPromoSavedLocal={handlePromoSavedLocal}
                       compact
                       onOpenPromoManager={handleOpenPromos}
                       onToggleFullscreenPromo={triggerTakeover}
@@ -758,6 +786,7 @@ export default function App() {
                     muted={takeoverActive ? false : promoMuted}
                     promoVideoMode={config.promoVideoMode || 'hd'}
                     onCyclePromoMode={cyclePromoVideoMode}
+                    onPromoSavedLocal={handlePromoSavedLocal}
                     isFullscreen
                     onOpenPromoManager={handleOpenPromos}
                     onToggleFullscreenPromo={() => {
