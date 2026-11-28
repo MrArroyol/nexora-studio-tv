@@ -62,6 +62,14 @@ if (!xml.includes('android:usesCleartextTraffic')) {
   xml = xml.replace('<application', '<application android:usesCleartextTraffic="true"');
 }
 
+if (!xml.includes('android:hardwareAccelerated')) {
+  xml = xml.replace('<application', '<application android:hardwareAccelerated="true"');
+}
+
+if (!xml.includes('android:largeHeap')) {
+  xml = xml.replace('<application', '<application android:largeHeap="true"');
+}
+
 if (!xml.includes('android:banner=')) {
   xml = xml.replace('<application', '<application android:banner="@drawable/tv_banner"');
 }
@@ -162,6 +170,7 @@ public class MainActivity extends BridgeActivity {
     private void configureTvWebView() {
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
+            webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             WebSettings settings = webView.getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);

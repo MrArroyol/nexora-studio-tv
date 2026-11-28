@@ -22,6 +22,12 @@ import {
 } from 'lucide-react';
 import { ANDROID_TV_APPS, SOURCE_TYPE_META } from '../data/defaults';
 import { launchExternalApp } from '../lib/launchExternalApp';
+import {
+  formatClockParts,
+  formatDateSpanish,
+  getGreetingSpanish,
+  useSelfTickingTime,
+} from './LiveClockText';
 
 function WeatherIcon({ icon }) {
   if (icon === 'cloud-sun') return <CloudSun className="h-4 w-4 text-amber-300" />;
@@ -42,10 +48,6 @@ function ChannelIcon({ type, className = 'h-7 w-7' }) {
 
 export default function NexoraHome({
   config,
-  clockMain,
-  clockPeriod,
-  greeting,
-  dateLong,
   weather,
   logoSrc,
   onSelectLayout,
@@ -53,6 +55,12 @@ export default function NexoraHome({
   onOpenControlCenter,
   onOpenTab,
 }) {
+  const now = useSelfTickingTime(5000);
+  const clock = formatClockParts(now, config.clock24h);
+  const clockMain = clock.main;
+  const clockPeriod = clock.period;
+  const greeting = getGreetingSpanish(now);
+  const dateLong = formatDateSpanish(now).long;
   const dockItems = useMemo(() => {
     const quickModes = [
       {

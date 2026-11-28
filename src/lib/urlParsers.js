@@ -24,7 +24,10 @@ export function normalizeGoogleDriveUrl(rawUrl = '') {
   return url;
 }
 
-export function parseYouTubeEmbed(rawUrl = '', { muted = false, autoplay = true } = {}) {
+export function parseYouTubeEmbed(
+  rawUrl = '',
+  { muted = false, autoplay = true, quality = '720p' } = {}
+) {
   const url = rawUrl.trim();
   if (!url) return null;
 
@@ -70,6 +73,15 @@ export function parseYouTubeEmbed(rawUrl = '', { muted = false, autoplay = true 
 
   if (!videoId && !playlistId && !channelId) return null;
 
+  const vq =
+    quality === '480p'
+      ? 'large'
+      : quality === '720p'
+        ? 'hd720'
+        : quality === 'max'
+          ? 'hd1080'
+          : '';
+
   const params = new URLSearchParams({
     autoplay: autoplay ? '1' : '0',
     mute: muted ? '1' : '0',
@@ -77,7 +89,15 @@ export function parseYouTubeEmbed(rawUrl = '', { muted = false, autoplay = true 
     modestbranding: '1',
     playsinline: '1',
     iv_load_policy: '3',
+    enablejsapi: '1',
   });
+
+  if (vq) {
+    params.set('vq', vq);
+  }
+  if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+    params.set('origin', window.location.origin);
+  }
 
   // Permanent 24/7 live stream embed by Channel ID (never expires when stream keys rotate)
   if (channelId) {

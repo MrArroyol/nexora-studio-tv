@@ -15,6 +15,7 @@ import {
 import { CLOCK_WIDGET_STYLES, GALLERY_TRANSITIONS } from '../../data/defaults';
 import { deleteMediaFile, saveMediaFile } from '../../lib/mediaDb';
 import { ClockDesignPreview } from '../ClockWidget';
+import { formatDateSpanish, useSelfTickingTime } from '../LiveClockText';
 
 const POSITIONS = [
   { id: 'top-left', label: 'Arriba Izq' },
@@ -23,7 +24,9 @@ const POSITIONS = [
   { id: 'bottom-right', label: 'Abajo Der' },
 ];
 
-export default function WidgetsEditor({ config, onChange, now, dateShort }) {
+export default function WidgetsEditor({ config, onChange }) {
+  const now = useSelfTickingTime(1000);
+  const dateShort = formatDateSpanish(now).short;
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
   const [busy, setBusy] = useState(false);

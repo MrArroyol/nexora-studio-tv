@@ -13,7 +13,7 @@ import { getMediaObjectUrl } from '../lib/mediaDb';
 import { normalizeGoogleDriveUrl } from '../lib/urlParsers';
 import QrCodeBox from './QrCodeBox';
 
-export default function PromoPlayer({
+export default React.memo(function PromoPlayer({
   promos = [],
   businessName,
   wifiName,
@@ -155,6 +155,8 @@ export default function PromoPlayer({
                 className={`h-full w-full ${current.fit === 'contain' ? 'object-contain' : 'object-cover'}`}
                 autoPlay
                 playsInline
+                disablePictureInPicture
+                preload="metadata"
                 muted={muted}
                 loop={activePromos.length <= 1}
                 onTimeUpdate={(e) => {
@@ -162,6 +164,12 @@ export default function PromoPlayer({
                   if (el.duration > 0) {
                     setProgress((el.currentTime / el.duration) * 100);
                   }
+                }}
+                onStalled={(e) => {
+                  const el = e.currentTarget;
+                  setTimeout(() => {
+                    if (el && el.paused) el.play().catch(() => {});
+                  }, 1500);
                 }}
                 onEnded={() => {
                   if (activePromos.length > 1) advance();
@@ -390,4 +398,4 @@ export default function PromoPlayer({
       </div>
     </div>
   );
-}
+});

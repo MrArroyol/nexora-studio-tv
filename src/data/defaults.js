@@ -112,6 +112,13 @@ export const GALLERY_TRANSITIONS = [
   { id: 'flip', name: 'Giro 3D (Flip)' },
 ];
 
+export const STREAM_QUALITY_OPTIONS = [
+  { id: '720p', label: '720p Fluido (Mi Box)', short: '720p', desc: 'HD nítido con cero cortes en pantalla dividida' },
+  { id: '480p', label: '480p Ultra Fluido', short: '480p', desc: 'Máxima estabilidad en Wi-Fi lento o saturado' },
+  { id: 'auto', label: 'Auto Adaptativo', short: 'Auto', desc: 'Se ajusta automáticamente al tamaño y Wi-Fi' },
+  { id: 'max', label: 'Máxima (1080p)', short: '1080p', desc: 'Calidad máxima sin límite (requiere buen Wi-Fi)' },
+];
+
 /**
  * Official installed Android TV apps launchable directly from the APK on Xiaomi Mi Box 3
  * (with clean web fallbacks when opened from a desktop browser).
@@ -347,6 +354,8 @@ export const DEFAULT_CONFIG = {
 
   clock24h: false,
   performanceMode: false,
+  streamQuality: '720p', // '720p' | '480p' | 'auto' | 'max'
+  pauseBgVideoInSplit: true,
 
   // Layout & signage behavior
   layout: 'l-bar',

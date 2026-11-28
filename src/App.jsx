@@ -5,6 +5,7 @@ import {
   DEFAULT_CONFIG,
   LAYOUT_OPTIONS,
   STORAGE_KEY,
+  STREAM_QUALITY_OPTIONS,
   WALLPAPER_PRESETS,
   loadConfig,
   saveConfig,
@@ -29,45 +30,6 @@ import GalleryWidget from './components/GalleryWidget';
 import ControlCenterOverlay from './components/ControlCenterOverlay';
 import StudioModal from './components/studio/StudioModal';
 
-function formatClock(date, use24h) {
-  let hours = date.getHours();
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  if (use24h) {
-    return {
-      main: `${String(hours).padStart(2, '0')}:${minutes}`,
-      period: '',
-      full: `${String(hours).padStart(2, '0')}:${minutes}`,
-    };
-  }
-  const period = hours >= 12 ? 'P. M.' : 'A. M.';
-  hours = hours % 12 || 12;
-  return {
-    main: `${hours}:${minutes}`,
-    period,
-    full: `${hours}:${minutes} ${period}`,
-  };
-}
-
-function getGreeting(date) {
-  const h = date.getHours();
-  if (h < 12) return 'BUENOS DÍAS';
-  if (h < 19) return 'BUENAS TARDES';
-  return 'BUENAS NOCHES';
-}
-
-function formatDateSpanish(date) {
-  const days = ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'];
-  const months = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
-  const d = days[date.getDay()];
-  const num = date.getDate();
-  const m = months[date.getMonth()];
-  const y = date.getFullYear();
-  return {
-    long: `${d} ${num} ${m}. ${y}`,
-    short: `${d.slice(0, 3)} ${num} ${m}`,
-  };
-}
-
 export default function App() {
   const [showFirstRunImport, setShowFirstRunImport] = useState(() => {
     try {
@@ -82,7 +44,6 @@ export default function App() {
   const [firstRunLocalFiles, setFirstRunLocalFiles] = useState([]);
   const [globalToast, setGlobalToast] = useState('');
   const [config, setConfig] = useState(() => loadConfig());
-  const [now, setNow] = useState(() => new Date());
   const [weather, setWeather] = useState(null);
   const [logoSrc, setLogoSrc] = useState('');
   const [wallpaperMedia, setWallpaperMedia] = useState({ url: '', isVideo: false });
@@ -98,19 +59,21 @@ export default function App() {
     saveConfig(config);
   }, [config]);
 
+  // Auto-enable GPU lightweight mode on Android TV APK (Mali-450 optimization) unless overridden
+  const isAndroidTvEnv = useMemo(() => {
+    if (hasNativeTvBridge()) return true;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    return /android/i.test(ua);
+  }, []);
+  const effectivePerfMode = Boolean(config.performanceMode) || isAndroidTvEnv;
+
   // Apply Nexora accent CSS variables & performance class
   useEffect(() => {
     const theme = ACCENT_THEMES[config.accent] || ACCENT_THEMES.cyan;
     document.documentElement.style.setProperty('--nexora-accent', theme.hex);
     document.documentElement.style.setProperty('--nexora-accent-rgb', theme.rgb);
-    document.body.classList.toggle('perf-mode', Boolean(config.performanceMode));
-  }, [config.accent, config.performanceMode]);
-
-  // Live clock tick (1s for smooth seconds & analog widget)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    document.body.classList.toggle('perf-mode', effectivePerfMode);
+  }, [config.accent, effectivePerfMode]);
 
   // Live weather fetch
   useEffect(() => {
@@ -352,6 +315,28 @@ export default function App() {
     });
   }, []);
 
+  const cycleStreamQuality = useCallback(() => {
+    setConfig((prev) => {
+      const idx = STREAM_QUALITY_OPTIONS.findIndex((q) => q.id === (prev.streamQuality || '720p'));
+      const next = STREAM_QUALITY_OPTIONS[(idx + 1) % STREAM_QUALITY_OPTIONS.length];
+      return { ...prev, streamQuality: next.id };
+    });
+  }, []);
+
+  const handlePrevChannel = useCallback(() => stepChannel(-1), [stepChannel]);
+  const handleNextChannel = useCallback(() => stepChannel(1), [stepChannel]);
+  const handleOpenSources = useCallback(() => setStudioTab('sources'), []);
+  const handleOpenPromos = useCallback(() => setStudioTab('promos'), []);
+  const handleOpenControlCenter = useCallback(() => setControlOpen(true), []);
+  const handleTogglePromoAudio = useCallback(
+    () =>
+      setConfig((p) => ({
+        ...p,
+        audioMode: p.audioMode === 'promo' ? 'tv' : 'promo',
+      })),
+    []
+  );
+
   const applyImportedThemeResult = (res) => {
     setConfig(res.config);
     setShowFirstRunImport(false);
@@ -462,15 +447,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [studioTab, controlOpen, takeoverActive, cycleLayout, cycleAudio, stepChannel, triggerTakeover]);
 
-  const clock = formatClock(now, config.clock24h);
-  const dateFmt = formatDateSpanish(now);
-  const greeting = getGreeting(now);
   const wallpaperPreset =
     WALLPAPER_PRESETS.find((w) => w.id === config.wallpaperId) || WALLPAPER_PRESETS[0];
 
   const effectiveLayout = takeoverActive ? 'promo-only' : config.layout;
   const tvMuted = config.audioMode !== 'tv' || effectiveLayout === 'promo-only';
   const promoMuted = config.audioMode !== 'promo';
+
+  // Critical for Xiaomi Mi Box 3 (2 GB RAM): stop decoding a hidden 3rd 1080p background video
+  // whenever we're in split-screen / TV / promo layouts so YouTube & HLS get full hardware decode!
+  const allowVideoWallpaper =
+    wallpaperMedia.isVideo &&
+    (effectiveLayout === 'nexora-home' || config.pauseBgVideoInSplit === false);
 
   const pipPositionClass =
     config.pipCorner === 'top-right'
@@ -484,9 +472,9 @@ export default function App() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#070b14] text-white">
-      {/* Global Backdrop Layer (Preset Gradient or Custom Uploaded Image/Video) */}
+      {/* Global Backdrop Layer (video wallpaper automatically pauses outside Nexora Home to preserve Mi Box decoder!) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {wallpaperMedia.url ? (
+        {wallpaperMedia.url && (!wallpaperMedia.isVideo || allowVideoWallpaper) ? (
           wallpaperMedia.isVideo ? (
             <video
               src={wallpaperMedia.url}
@@ -517,10 +505,6 @@ export default function App() {
         {effectiveLayout === 'nexora-home' ? (
           <NexoraHome
             config={config}
-            clockMain={clock.main}
-            clockPeriod={clock.period}
-            greeting={greeting}
-            dateLong={dateFmt.long}
             weather={weather}
             logoSrc={logoSrc}
             onSelectLayout={(layoutId) => setConfig((prev) => ({ ...prev, layout: layoutId }))}
@@ -531,7 +515,7 @@ export default function App() {
                 layout: prev.layout === 'nexora-home' ? 'l-bar' : prev.layout,
               }))
             }
-            onOpenControlCenter={() => setControlOpen(true)}
+            onOpenControlCenter={handleOpenControlCenter}
             onOpenTab={(tab) => setStudioTab(tab)}
           />
         ) : (
@@ -541,8 +525,7 @@ export default function App() {
               <TopNexoraBar
                 businessName={config.businessName}
                 logoSrc={logoSrc}
-                clockText={clock.full}
-                dateShort={dateFmt.short}
+                use24h={config.clock24h}
                 weather={weather}
                 wifiName={config.wifiName}
                 layout={config.layout}
@@ -553,7 +536,7 @@ export default function App() {
                 onTriggerTakeover={() =>
                   takeoverActive ? setTakeoverActive(false) : triggerTakeover()
                 }
-                onOpenControlCenter={() => setControlOpen(true)}
+                onOpenControlCenter={handleOpenControlCenter}
               />
             )}
 
@@ -595,11 +578,13 @@ export default function App() {
                     <EntertainmentPlayer
                       channel={activeChannel}
                       muted={tvMuted}
+                      streamQuality={config.streamQuality || '720p'}
+                      onCycleQuality={cycleStreamQuality}
                       onToggleAudio={cycleAudio}
-                      onPrevChannel={() => stepChannel(-1)}
-                      onNextChannel={() => stepChannel(1)}
-                      onOpenSources={() => setStudioTab('sources')}
-                      performanceMode={config.performanceMode}
+                      onPrevChannel={handlePrevChannel}
+                      onNextChannel={handleNextChannel}
+                      onOpenSources={handleOpenSources}
+                      performanceMode={effectivePerfMode}
                       logoSrc={logoSrc}
                       logoOverlayEnabled={config.logoOverlayEnabled}
                       logoOverlayPosition={config.logoOverlayPosition}
@@ -618,14 +603,9 @@ export default function App() {
                       wifiPassword={config.wifiPassword}
                       logoSrc={logoSrc}
                       muted={promoMuted}
-                      onOpenPromoManager={() => setStudioTab('promos')}
+                      onOpenPromoManager={handleOpenPromos}
                       onToggleFullscreenPromo={triggerTakeover}
-                      onTogglePromoAudio={() =>
-                        setConfig((p) => ({
-                          ...p,
-                          audioMode: p.audioMode === 'promo' ? 'tv' : 'promo',
-                        }))
-                      }
+                      onTogglePromoAudio={handleTogglePromoAudio}
                     />
                   </aside>
                 </>
@@ -645,14 +625,9 @@ export default function App() {
                       wifiPassword={config.wifiPassword}
                       logoSrc={logoSrc}
                       muted={promoMuted}
-                      onOpenPromoManager={() => setStudioTab('promos')}
+                      onOpenPromoManager={handleOpenPromos}
                       onToggleFullscreenPromo={triggerTakeover}
-                      onTogglePromoAudio={() =>
-                        setConfig((p) => ({
-                          ...p,
-                          audioMode: p.audioMode === 'promo' ? 'tv' : 'promo',
-                        }))
-                      }
+                      onTogglePromoAudio={handleTogglePromoAudio}
                     />
                   </aside>
                   <section
@@ -662,11 +637,13 @@ export default function App() {
                     <EntertainmentPlayer
                       channel={activeChannel}
                       muted={tvMuted}
+                      streamQuality={config.streamQuality || '720p'}
+                      onCycleQuality={cycleStreamQuality}
                       onToggleAudio={cycleAudio}
-                      onPrevChannel={() => stepChannel(-1)}
-                      onNextChannel={() => stepChannel(1)}
-                      onOpenSources={() => setStudioTab('sources')}
-                      performanceMode={config.performanceMode}
+                      onPrevChannel={handlePrevChannel}
+                      onNextChannel={handleNextChannel}
+                      onOpenSources={handleOpenSources}
+                      performanceMode={effectivePerfMode}
                       logoSrc={logoSrc}
                       logoOverlayEnabled={config.logoOverlayEnabled}
                       logoOverlayPosition={config.logoOverlayPosition}
@@ -683,11 +660,13 @@ export default function App() {
                   <EntertainmentPlayer
                     channel={activeChannel}
                     muted={tvMuted}
+                    streamQuality={config.streamQuality || '720p'}
+                    onCycleQuality={cycleStreamQuality}
                     onToggleAudio={cycleAudio}
-                    onPrevChannel={() => stepChannel(-1)}
-                    onNextChannel={() => stepChannel(1)}
-                    onOpenSources={() => setStudioTab('sources')}
-                    performanceMode={config.performanceMode}
+                    onPrevChannel={handlePrevChannel}
+                    onNextChannel={handleNextChannel}
+                    onOpenSources={handleOpenSources}
+                    performanceMode={effectivePerfMode}
                     logoSrc={logoSrc}
                     logoOverlayEnabled={config.logoOverlayEnabled}
                     logoOverlayPosition={config.logoOverlayPosition}
@@ -724,11 +703,13 @@ export default function App() {
                   <EntertainmentPlayer
                     channel={activeChannel}
                     muted={tvMuted}
+                    streamQuality={config.streamQuality || '720p'}
+                    onCycleQuality={cycleStreamQuality}
                     onToggleAudio={cycleAudio}
-                    onPrevChannel={() => stepChannel(-1)}
-                    onNextChannel={() => stepChannel(1)}
-                    onOpenSources={() => setStudioTab('sources')}
-                    performanceMode={config.performanceMode}
+                    onPrevChannel={handlePrevChannel}
+                    onNextChannel={handleNextChannel}
+                    onOpenSources={handleOpenSources}
+                    performanceMode={effectivePerfMode}
                     logoSrc={logoSrc}
                     logoOverlayEnabled={config.logoOverlayEnabled}
                     logoOverlayPosition={config.logoOverlayPosition}
@@ -772,7 +753,7 @@ export default function App() {
                 bold={config.tickerBold !== false}
                 textSize={config.tickerSize}
                 showClock={config.tickerShowClock !== false}
-                clockText={clock.full}
+                use24h={config.clock24h}
               />
             )}
 
@@ -785,8 +766,6 @@ export default function App() {
               opacity={config.clockWidgetOpacity}
               showSeconds={config.clockWidgetShowSeconds !== false}
               use24h={config.clock24h}
-              now={now}
-              dateShort={dateFmt.short}
             />
             <GalleryWidget
               enabled={Boolean(config.galleryWidgetEnabled)}
@@ -940,8 +919,6 @@ export default function App() {
         onLoadFromDb={handleLoadFromDb}
         onSaveToDb={handleSaveToDb}
         dbStatus={dbStatus}
-        now={now}
-        dateShort={dateFmt.short}
       />
     </div>
   );

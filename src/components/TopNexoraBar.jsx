@@ -14,6 +14,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { LAYOUT_OPTIONS } from '../data/defaults';
+import LiveClockText from './LiveClockText';
 
 function WeatherGlyph({ icon }) {
   const cls = 'h-4 w-4 text-amber-300 shrink-0';
@@ -25,11 +26,10 @@ function WeatherGlyph({ icon }) {
   return <Sun className={cls} />;
 }
 
-export default function TopNexoraBar({
+export default React.memo(function TopNexoraBar({
   businessName,
   logoSrc,
-  clockText,
-  dateShort,
+  use24h,
   weather,
   wifiName,
   layout,
@@ -129,12 +129,11 @@ export default function TopNexoraBar({
         )}
 
         <div className="flex items-center gap-2 rounded-full nexora-pill px-3.5 py-1.5">
-          <span className="hidden md:inline text-[11px] uppercase tracking-wide text-slate-300">
-            {dateShort}
-          </span>
-          <span className="text-sm font-bold tracking-tight text-white tabular-nums">
-            {clockText}
-          </span>
+          <LiveClockText
+            use24h={use24h}
+            showDate
+            className="text-sm font-bold tracking-tight text-white"
+          />
         </div>
 
         <button
@@ -149,4 +148,4 @@ export default function TopNexoraBar({
       </div>
     </header>
   );
-}
+});

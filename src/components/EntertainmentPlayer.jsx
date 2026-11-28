@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import {
   ChevronLeft,
   ChevronRight,
+  Gauge,
   Radio,
   RefreshCw,
   Tv,
@@ -18,11 +19,24 @@ import {
   parseVimeoEmbed,
   parseYouTubeEmbed,
 } from '../lib/urlParsers';
-import { SOURCE_TYPE_META } from '../data/defaults';
+import { SOURCE_TYPE_META, STREAM_QUALITY_OPTIONS } from '../data/defaults';
 
-export default function EntertainmentPlayer({
+function postYouTubeCmd(iframeEl, func, args = []) {
+  try {
+    iframeEl?.contentWindow?.postMessage(
+      JSON.stringify({ event: 'command', func, args }),
+      '*'
+    );
+  } catch {
+    // ignore cross-origin postMessage errors
+  }
+}
+
+export default React.memo(function EntertainmentPlayer({
   channel,
   muted,
+  streamQuality = '720p',
+  onCycleQuality,
   onToggleAudio,
   onPrevChannel,
   onNextChannel,
@@ -37,12 +51,26 @@ export default function EntertainmentPlayer({
 }) {
   const videoRef = useRef(null);
   const audioRef = useRef(null);
+  const iframeRef = useRef(null);
+  const hlsRef = useRef(null);
+  const initialMutedRef = useRef(muted);
+  const latestMutedRef = useRef(muted);
+  latestMutedRef.current = muted;
   const [resolvedUrl, setResolvedUrl] = useState('');
   const [status, setStatus] = useState('loading'); // 'loading' | 'playing' | 'error'
   const [errorMsg, setErrorMsg] = useState('');
+  const [liveResLabel, setLiveResLabel] = useState('');
   const [reloadNonce, setReloadNonce] = useState(0);
   const [hudVisible, setHudVisible] = useState(true);
   const hudTimerRef = useRef(null);
+  const stallTimerRef = useRef(null);
+
+  const clearStallTimer = () => {
+    if (stallTimerRef.current) {
+      clearTimeout(stallTimerRef.current);
+      stallTimerRef.current = null;
+    }
+  };
 
   // Auto-hide bottom channel overlay after 4.5s of inactivity
   const bumpHud = () => {
@@ -55,6 +83,7 @@ export default function EntertainmentPlayer({
     bumpHud();
     return () => {
       if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+      clearStallTimer();
     };
   }, [channel?.id]);
 
@@ -62,7 +91,9 @@ export default function EntertainmentPlayer({
   useEffect(() => {
     let active = true;
     setErrorMsg('');
+    setLiveResLabel('');
     setStatus('loading');
+    initialMutedRef.current = muted;
 
     async function resolve() {
       if (!channel) {
@@ -92,7 +123,31 @@ export default function EntertainmentPlayer({
     };
   }, [channel?.id, channel?.url, channel?.mediaId, reloadNonce]);
 
-  // HLS & Direct Video playback engine
+  // Apply HLS quality cap dynamically whenever streamQuality changes
+  const applyHlsQualityCap = (hls, quality) => {
+    if (!hls || !Array.isArray(hls.levels) || hls.levels.length === 0) return;
+    if (quality === 'max' || quality === 'auto') {
+      hls.autoLevelCapping = -1;
+      return;
+    }
+    const maxHeight = quality === '480p' ? 480 : 720;
+    let bestIdx = -1;
+    hls.levels.forEach((lvl, idx) => {
+      if (lvl.height && lvl.height <= maxHeight) {
+        bestIdx = idx;
+      }
+    });
+    // Fallback to lowest available level if all levels exceed cap
+    hls.autoLevelCapping = bestIdx >= 0 ? bestIdx : 0;
+  };
+
+  useEffect(() => {
+    if (hlsRef.current) {
+      applyHlsQualityCap(hlsRef.current, streamQuality);
+    }
+  }, [streamQuality]);
+
+  // HLS & Direct Video playback engine (anti-stutter ABR + Wi-Fi jitter cushion)
   useEffect(() => {
     if (!channel || !resolvedUrl) return;
     if (channel.type !== 'hls' && channel.type !== 'video') return;
@@ -108,7 +163,6 @@ export default function EntertainmentPlayer({
       const p = videoEl.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
-          // Fallback to muted autoplay if browser policy blocks unmuted playback
           videoEl.muted = true;
           videoEl.play().catch(() => {});
         });
@@ -129,33 +183,72 @@ export default function EntertainmentPlayer({
       }
 
       if (Hls.isSupported()) {
+        const startBitrate =
+          streamQuality === '480p'
+            ? 850000
+            : streamQuality === '720p'
+              ? 2000000
+              : 3200000;
+
         hls = new Hls({
-          enableWorker: !performanceMode,
+          enableWorker: true,
           lowLatencyMode: false,
-          maxBufferLength: performanceMode ? 14 : 24,
-          maxMaxBufferLength: performanceMode ? 24 : 45,
-          backBufferLength: 10,
-          fragLoadingMaxRetry: 4,
-          manifestLoadingMaxRetry: 4,
+          capLevelToPlayerSize: streamQuality !== 'max',
+          startLevel: -1,
+          abrEwmaDefaultEstimate: startBitrate,
+          liveSyncDurationCount: 4,
+          liveMaxLatencyDurationCount: 10,
+          maxBufferLength: 30,
+          maxMaxBufferLength: 60,
+          backBufferLength: 8,
+          maxStarvationDelay: 4,
+          nudgeMaxRetry: 10,
+          fragLoadingMaxRetry: 6,
+          manifestLoadingMaxRetry: 6,
+          levelLoadingMaxRetry: 6,
         });
+        hlsRef.current = hls;
         hls.loadSource(resolvedUrl);
         hls.attachMedia(videoEl);
+
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (retryTimeout) {
+            clearTimeout(retryTimeout);
+            retryTimeout = null;
+          }
+          applyHlsQualityCap(hls, streamQuality);
           setStatus('playing');
           setErrorMsg('');
           tryPlay();
         });
+
+        hls.on(Hls.Events.FRAG_LOADED, () => {
+          if (retryTimeout) {
+            clearTimeout(retryTimeout);
+            retryTimeout = null;
+          }
+          setErrorMsg('');
+        });
+
+        hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
+          const lvl = hls.levels?.[data.level];
+          if (lvl?.height) {
+            setLiveResLabel(`${lvl.height}p`);
+          }
+        });
+
         hls.on(Hls.Events.ERROR, (_evt, data) => {
           if (data.fatal) {
             if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
               setErrorMsg('Reconectando señal en vivo...');
               hls.startLoad();
+              if (retryTimeout) clearTimeout(retryTimeout);
               retryTimeout = setTimeout(() => {
                 setStatus('error');
                 setErrorMsg(
-                  'No se pudo conectar al stream HLS. Verifica que el enlace .m3u8 esté activo o permita reproducción web (CORS).'
+                  'No se pudo conectar al stream HLS. Verifica que el enlace .m3u8 esté activo o intenta bajar la calidad a 480p.'
                 );
-              }, 8000);
+              }, 10000);
             } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
               hls.recoverMediaError();
             } else {
@@ -179,9 +272,11 @@ export default function EntertainmentPlayer({
     }
 
     return () => {
+      clearStallTimer();
       if (retryTimeout) clearTimeout(retryTimeout);
       if (hls) {
         hls.destroy();
+        hlsRef.current = null;
       }
       if (videoEl) {
         videoEl.pause();
@@ -191,7 +286,7 @@ export default function EntertainmentPlayer({
     };
   }, [channel?.id, channel?.type, resolvedUrl, performanceMode, reloadNonce]);
 
-  // Keep mute synced cleanly without reloading HLS/video streams
+  // Seamless mute sync WITHOUT destroying/reloading YouTube iframe or HLS!
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.muted = muted;
@@ -199,7 +294,78 @@ export default function EntertainmentPlayer({
     if (audioRef.current) {
       audioRef.current.muted = muted;
     }
-  }, [muted]);
+    if (channel?.type === 'youtube' && iframeRef.current) {
+      postYouTubeCmd(iframeRef.current, muted ? 'mute' : 'unMute');
+    }
+  }, [muted, channel?.type]);
+
+  // YouTube quality hint & stall recovery via postMessage API (zero iframe reload!)
+  useEffect(() => {
+    if (channel?.type !== 'youtube') return;
+
+    const ytQuality =
+      streamQuality === '480p'
+        ? 'large'
+        : streamQuality === '720p'
+          ? 'hd720'
+          : streamQuality === 'max'
+            ? 'hd1080'
+            : 'default';
+
+    if (iframeRef.current) {
+      postYouTubeCmd(iframeRef.current, 'setPlaybackQuality', [ytQuality]);
+      postYouTubeCmd(iframeRef.current, 'setPlaybackQualityRange', [ytQuality, ytQuality]);
+    }
+
+    const onMessage = (event) => {
+      if (typeof event.origin !== 'string' || !event.origin.includes('youtube.com')) return;
+      let msg;
+      try {
+        msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== 'object') return;
+
+      const state = msg?.info?.playerState;
+      const qualityStr = msg?.info?.playbackQuality;
+      if (qualityStr && typeof qualityStr === 'string') {
+        const pretty =
+          qualityStr === 'hd1080'
+            ? '1080p'
+            : qualityStr === 'hd720'
+              ? '720p'
+              : qualityStr === 'large'
+                ? '480p'
+                : qualityStr === 'medium'
+                  ? '360p'
+                  : '';
+        if (pretty) setLiveResLabel(pretty);
+      }
+
+      if (state === 1) {
+        // Playing cleanly -> cancel any stall watchdog
+        clearStallTimer();
+        setStatus('playing');
+      } else if (state === 3) {
+        // Buffering -> start 14s stall auto-recovery watchdog
+        if (!stallTimerRef.current) {
+          stallTimerRef.current = setTimeout(() => {
+            postYouTubeCmd(iframeRef.current, 'playVideo');
+            stallTimerRef.current = setTimeout(() => {
+              setReloadNonce((n) => n + 1);
+            }, 8000);
+          }, 14000);
+        }
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      clearStallTimer();
+    };
+  }, [channel?.id, channel?.type, streamQuality, reloadNonce]);
 
   // Audio radio playback
   useEffect(() => {
@@ -219,23 +385,43 @@ export default function EntertainmentPlayer({
     };
   }, [channel?.id, channel?.type, resolvedUrl, reloadNonce]);
 
-  // Embed URL computation for YouTube / Twitch / Vimeo / Web iframe
+  // Embed URL computation (stable across mute toggles so YouTube never reloads!)
   const iframeSrc = useMemo(() => {
     if (!channel || !resolvedUrl) return '';
     if (channel.type === 'youtube') {
-      return parseYouTubeEmbed(resolvedUrl, { muted, autoplay: true }) || resolvedUrl;
+      return (
+        parseYouTubeEmbed(resolvedUrl, {
+          muted: initialMutedRef.current,
+          autoplay: true,
+          quality: streamQuality,
+        }) || resolvedUrl
+      );
     }
     if (channel.type === 'iframe') {
-      const twitch = parseTwitchEmbed(resolvedUrl, { muted });
+      const twitch = parseTwitchEmbed(resolvedUrl, { muted: initialMutedRef.current });
       if (twitch) return twitch;
-      const vimeo = parseVimeoEmbed(resolvedUrl, { muted });
+      const vimeo = parseVimeoEmbed(resolvedUrl, { muted: initialMutedRef.current });
       if (vimeo) return vimeo;
       return resolvedUrl;
     }
     return '';
-  }, [channel?.type, resolvedUrl, muted]);
+  }, [channel?.id, channel?.type, resolvedUrl, streamQuality]);
+
+  const handleVideoWaiting = () => {
+    if (stallTimerRef.current) return;
+    stallTimerRef.current = setTimeout(() => {
+      if (hlsRef.current) {
+        hlsRef.current.startLoad();
+      } else if (videoRef.current) {
+        videoRef.current.play().catch(() => {});
+      }
+      stallTimerRef.current = null;
+    }, 10000);
+  };
 
   const meta = SOURCE_TYPE_META[channel?.type] || SOURCE_TYPE_META.hls;
+  const qualityMeta =
+    STREAM_QUALITY_OPTIONS.find((q) => q.id === streamQuality) || STREAM_QUALITY_OPTIONS[0];
 
   const logoPosClass =
     logoOverlayPosition === 'top-left'
@@ -269,6 +455,7 @@ export default function EntertainmentPlayer({
     <div
       onMouseMove={bumpHud}
       onClick={bumpHud}
+      style={{ transform: 'translateZ(0)' }}
       className="group relative h-full w-full overflow-hidden rounded-2xl bg-black border border-white/10 shadow-2xl shadow-black/50"
     >
       {/* HLS & Direct MP4 Video */}
@@ -278,12 +465,17 @@ export default function EntertainmentPlayer({
           className="h-full w-full object-contain bg-black"
           playsInline
           autoPlay
+          disablePictureInPicture
+          preload="auto"
           loop={channel.type === 'video'}
           muted={muted}
           onPlaying={() => {
+            clearStallTimer();
             setStatus('playing');
             setErrorMsg('');
           }}
+          onWaiting={handleVideoWaiting}
+          onStalled={handleVideoWaiting}
           onError={() => {
             if (channel.type === 'video') {
               setStatus('error');
@@ -296,14 +488,43 @@ export default function EntertainmentPlayer({
       {/* YouTube / Twitch / Vimeo / Web iframe */}
       {(channel.type === 'youtube' || channel.type === 'iframe') && iframeSrc && (
         <iframe
-          key={`${channel.id}_${muted}_${reloadNonce}`}
+          ref={iframeRef}
+          key={`${channel.id}_${streamQuality}_${reloadNonce}`}
           src={iframeSrc}
           title={channel.name}
           className="h-full w-full border-0 bg-black"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
           allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
-          onLoad={() => setStatus('playing')}
+          onLoad={() => {
+            setStatus('playing');
+            if (channel.type === 'youtube' && iframeRef.current) {
+              // Subscribe to YouTube player state updates & apply initial mute + quality hint
+              try {
+                iframeRef.current.contentWindow?.postMessage(
+                  JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
+                  '*'
+                );
+              } catch {
+                // ignore
+              }
+              setTimeout(() => {
+                postYouTubeCmd(iframeRef.current, latestMutedRef.current ? 'mute' : 'unMute');
+                const ytQ =
+                  streamQuality === '480p'
+                    ? 'large'
+                    : streamQuality === '720p'
+                      ? 'hd720'
+                      : streamQuality === 'max'
+                        ? 'hd1080'
+                        : 'default';
+                if (ytQ !== 'default') {
+                  postYouTubeCmd(iframeRef.current, 'setPlaybackQuality', [ytQ]);
+                  postYouTubeCmd(iframeRef.current, 'setPlaybackQualityRange', [ytQ, ytQ]);
+                }
+              }, 1200);
+            }
+          }}
         />
       )}
 
@@ -421,8 +642,13 @@ export default function EntertainmentPlayer({
         <span className="text-[11px] font-semibold tracking-wide text-white/90">
           {meta.short}
         </span>
+        {(liveResLabel || qualityMeta.short) && (
+          <span className="rounded bg-white/12 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200">
+            {liveResLabel || qualityMeta.short}
+          </span>
+        )}
         <span className="text-[11px] text-white/60">·</span>
-        <span className="max-w-[220px] truncate text-xs font-medium text-white">
+        <span className="max-w-[200px] truncate text-xs font-medium text-white">
           {channel.name}
         </span>
       </div>
@@ -460,6 +686,17 @@ export default function EntertainmentPlayer({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {onCycleQuality && (channel.type === 'hls' || channel.type === 'youtube') && (
+              <button
+                type="button"
+                onClick={onCycleQuality}
+                title="Cambiar calidad de fluidez (720p / 480p / Auto / 1080p)"
+                className="flex h-8 items-center gap-1 rounded-lg bg-emerald-400/18 border border-emerald-400/35 px-2.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-400/28 transition"
+              >
+                <Gauge className="h-3.5 w-3.5" />
+                <span>{qualityMeta.short}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleAudio}
@@ -495,4 +732,4 @@ export default function EntertainmentPlayer({
       )}
     </div>
   );
-}
+});

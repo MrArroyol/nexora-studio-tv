@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatDateSpanish, useSelfTickingTime } from './LiveClockText';
 
 function getClockParts(date, use24h) {
   const rawHours = date.getHours();
@@ -253,7 +254,7 @@ export function ClockDesignPreview({
   );
 }
 
-export default function ClockWidget({
+export default React.memo(function ClockWidget({
   enabled,
   styleId = 'nexora-glass',
   position = 'top-left',
@@ -261,10 +262,11 @@ export default function ClockWidget({
   opacity = 88,
   showSeconds = true,
   use24h = false,
-  now,
-  dateShort,
 }) {
+  const now = useSelfTickingTime(showSeconds ? 1000 : 15000);
   if (!enabled) return null;
+
+  const dateShort = formatDateSpanish(now).short;
 
   const posClass =
     position === 'top-right'
@@ -290,4 +292,4 @@ export default function ClockWidget({
       />
     </div>
   );
-}
+});

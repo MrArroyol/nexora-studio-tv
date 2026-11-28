@@ -23,6 +23,7 @@ import {
   ACCENT_THEMES,
   DEFAULT_CONFIG,
   LAYOUT_OPTIONS,
+  STREAM_QUALITY_OPTIONS,
   TICKER_FONT_OPTIONS,
   WALLPAPER_PRESETS,
 } from '../../data/defaults';
@@ -833,8 +834,59 @@ export default function StudioModal({
                   </div>
                 </div>
 
+                {/* Stream Fluency & Quality Control (YouTube + HLS) */}
+                <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/[0.06] p-4 space-y-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                      Calidad y Fluidez de Transmisión (YouTube y TV en Vivo)
+                    </p>
+                    <p className="text-[11px] text-slate-300/80 mt-0.5">
+                      Evita cortes y tirones en la Xiaomi Mi Box 3 limitando la decodificación simultánea a 720p o 480p con búfer estable.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {STREAM_QUALITY_OPTIONS.map((opt) => {
+                      const active = (config.streamQuality || '720p') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChange({ ...config, streamQuality: opt.id })}
+                          className={`rounded-xl border p-3 text-left transition ${
+                            active
+                              ? 'border-emerald-400 bg-emerald-400/20 text-white'
+                              : 'border-white/10 bg-black/30 text-slate-300 hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          <p className="text-xs font-bold text-white">{opt.label}</p>
+                          <p className="mt-1 text-[10px] text-slate-300/80 leading-snug">{opt.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                   <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={config.pauseBgVideoInSplit !== false}
+                      onChange={(e) =>
+                        onChange({ ...config, pauseBgVideoInSplit: e.target.checked })
+                      }
+                      className="mt-0.5 h-4 w-4 accent-emerald-400"
+                    />
+                    <div>
+                      <p className="text-sm font-bold text-white">
+                        Pausar video de fondo durante pantalla dividida (Recomendado)
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        Evita decodificar un 3er video 1080p oculto detrás de la TV y los anuncios, liberando el procesador de la Mi Box 3 para que YouTube y TV en vivo corran sin cortes.
+                      </p>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-3 cursor-pointer pt-2 border-t border-white/10">
                     <input
                       type="checkbox"
                       checked={config.performanceMode}
@@ -843,10 +895,10 @@ export default function StudioModal({
                     />
                     <div>
                       <p className="text-sm font-bold text-white">
-                        Modo Ligero para Xiaomi Mi Box 3 (Android 9)
+                        Modo Ligero GPU (automático en APK Android TV)
                       </p>
                       <p className="text-xs text-slate-400">
-                        Desactiva desenfoques pesados (backdrop-blur) y reduce el búfer HLS para que dos videos en pantalla dividida corran sin trabas en 2 GB de RAM.
+                        Desactiva desenfoques pesados (backdrop-blur) sobre video en vivo para máxima fluidez en 2 GB de RAM.
                       </p>
                     </div>
                   </label>

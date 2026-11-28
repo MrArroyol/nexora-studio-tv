@@ -1,8 +1,9 @@
 import React from 'react';
 import { Clock, Sparkles, Wifi } from 'lucide-react';
 import { TICKER_FONT_OPTIONS } from '../data/defaults';
+import LiveClockText from './LiveClockText';
 
-export default function CommercialTicker({
+export default React.memo(function CommercialTicker({
   messages = [],
   businessName,
   wifiName,
@@ -11,7 +12,7 @@ export default function CommercialTicker({
   bold = true,
   textSize = 'md',
   showClock = true,
-  clockText = '',
+  use24h = false,
 }) {
   const validMessages = messages.map((m) => m.trim()).filter(Boolean);
   if (validMessages.length === 0 && !showClock) return null;
@@ -77,17 +78,17 @@ export default function CommercialTicker({
       ) : null}
 
       {/* Optional Live Clock inside the Commercial Ticker */}
-      {showClock && clockText ? (
+      {showClock ? (
         <div className="z-10 flex h-full shrink-0 items-center gap-2 border-l border-white/12 bg-slate-950/92 px-4 tabular-nums">
           <Clock className="h-4 w-4 shrink-0" style={{ color: 'var(--nexora-accent)' }} />
           <span
             className="text-sm font-extrabold tracking-tight text-white"
             style={{ fontFamily: fontPreset.family }}
           >
-            {clockText}
+            <LiveClockText use24h={use24h} />
           </span>
         </div>
       ) : null}
     </div>
   );
-}
+});
