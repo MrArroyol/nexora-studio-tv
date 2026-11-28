@@ -1,11 +1,14 @@
 /**
  * Portable Nexora Theme Pack (.nexora.json) Exporter & Importer
  *
- * Bundles ALL settings (layout, logo size/opacity, 6-style clock widget,
- * ticker fonts/bold/clock, transparent gallery settings, channels, promos)
- * PLUS every referenced binary file stored in IndexedDB (transparent logo PNG,
- * custom wallpaper, gallery PNGs, local promo flyers & MP4 videos) into ONE
- * single portable file that can be imported on any new screen / Xiaomi Mi Box 3.
+ * Supports:
+ * 1. Exporting full theme + IndexedDB binary media into one .nexora.json file.
+ * 2. Importing from a direct URL (GitHub Raw/Release, Gist, Google Drive, Dropbox,
+ *    short links like bit.ly/tinyurl, or local HTTP) — uses native Android bridge
+ *    (window.NexoraNative.fetchText) inside the APK so there are ZERO CORS blocks!
+ * 3. Scanning Download/ and USB drives directly inside the Android TV APK without
+ *    relying on Android TV 9's missing DocumentsUI file picker.
+ * 4. Standard browser file picker on PC/mobile.
  */
 
 import { DEFAULT_CONFIG } from '../data/defaults';
@@ -29,9 +32,61 @@ async function dataUrlToFile(dataUrl, name, mime) {
   try {
     return new File([blob], name || `media_${Date.now()}`, { type: safeMime });
   } catch {
-    // Fallback for older WebViews without File constructor
     blob.name = name || `media_${Date.now()}`;
     return blob;
+  }
+}
+
+export function normalizeThemeDownloadUrl(rawUrl = '') {
+  let url = rawUrl.trim();
+  if (!url) return '';
+  if (!/^https?:\/\//i.test(url)) {
+    url = `https://${url}`;
+  }
+
+  // GitHub web blob URL -> raw content URL
+  const ghBlob = url.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+  if (ghBlob) {
+    return `https://raw.githubusercontent.com/${ghBlob[1]}/${ghBlob[2]}/${ghBlob[3]}`;
+  }
+
+  // Google Drive share link -> direct download URL
+  const driveFile = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (driveFile && driveFile[1]) {
+    return `https://drive.google.com/uc?export=download&confirm=t&id=${driveFile[1]}`;
+  }
+  const driveId = url.includes('drive.google.com') && url.match(/[?&]id=([a-zA-Z0-9_-]+)/i);
+  if (driveId && driveId[1]) {
+    return `https://drive.google.com/uc?export=download&confirm=t&id=${driveId[1]}`;
+  }
+
+  // Dropbox share link -> direct download
+  if (url.includes('dropbox.com')) {
+    if (url.includes('dl=0')) {
+      return url.replace('dl=0', 'dl=1');
+    }
+    if (!url.includes('dl=1')) {
+      return `${url}${url.includes('?') ? '&' : '?'}dl=1`;
+    }
+  }
+
+  return url;
+}
+
+export function hasNativeTvBridge() {
+  return typeof window !== 'undefined' && Boolean(window.NexoraNative);
+}
+
+export function listNativeDeviceThemes() {
+  if (!hasNativeTvBridge() || typeof window.NexoraNative.listLocalThemes !== 'function') {
+    return [];
+  }
+  try {
+    const raw = window.NexoraNative.listLocalThemes();
+    const parsed = JSON.parse(raw || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
   }
 }
 
@@ -84,10 +139,11 @@ export async function exportThemePackage(config, onProgress) {
 
   onProgress?.('Generando archivo de tema portátil...');
 
-  const safeSlug = (config.businessName || 'nexora-tema')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'nexora-tema';
+  const safeSlug =
+    (config.businessName || 'nexora-tema')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'nexora-tema';
 
   const bundle = {
     format: THEME_FORMAT,
@@ -122,15 +178,19 @@ export async function exportThemePackage(config, onProgress) {
 }
 
 /**
- * Imports a .nexora.json theme package (or legacy plain JSON config),
- * restoring every embedded binary file into IndexedDB and remapping all mediaIds.
+ * Core parser: restores a .nexora.json string (or legacy plain JSON config) into IndexedDB + config.
  */
-export async function importThemePackage(file, onProgress) {
-  onProgress?.('Leyendo archivo de tema...');
-  const text = await file.text();
-  const parsed = JSON.parse(text);
+export async function importThemeFromText(text, onProgress) {
+  onProgress?.('Analizando paquete de tema...');
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(
+      'El archivo descargado no es un JSON válido (si usaste Google Drive o Dropbox, asegúrate de que el archivo sea público "Cualquier persona con el enlace").'
+    );
+  }
 
-  // Support both full .nexora.json bundles AND legacy plain config JSON files
   const isFullBundle = parsed && parsed.format === THEME_FORMAT && parsed.config;
   const rawConfig = isFullBundle ? parsed.config : parsed;
   if (!rawConfig || typeof rawConfig !== 'object') {
@@ -144,7 +204,9 @@ export async function importThemePackage(file, onProgress) {
   for (let i = 0; i < mediaEntries.length; i += 1) {
     const [oldId, entry] = mediaEntries[i];
     if (!entry?.dataUrl) continue;
-    onProgress?.(`Restaurando multimedia ${i + 1} de ${mediaEntries.length} (${entry.name || 'archivo'})...`);
+    onProgress?.(
+      `Restaurando multimedia ${i + 1} de ${mediaEntries.length} (${entry.name || 'archivo'})...`
+    );
     const restoredFile = await dataUrlToFile(entry.dataUrl, entry.name, entry.mime);
     const saved = await saveMediaFile(restoredFile, entry.kind || 'media');
     idRemap.set(oldId, saved.id);
@@ -185,4 +247,68 @@ export async function importThemePackage(file, onProgress) {
     themeName: parsed.themeName || nextConfig.businessName || 'Tema Nexora',
     isFullBundle,
   };
+}
+
+/**
+ * Imports a .nexora.json theme package from a standard browser File object.
+ */
+export async function importThemePackage(file, onProgress) {
+  onProgress?.('Leyendo archivo de tema...');
+  const text = await file.text();
+  return importThemeFromText(text, onProgress);
+}
+
+/**
+ * Imports a .nexora.json theme package directly from ANY URL
+ * (GitHub Raw/Release, Gist, Google Drive, Dropbox, short links, or local HTTP).
+ * Uses native Android bridge when running inside the Android TV APK to bypass CORS.
+ */
+export async function importThemeFromUrl(rawUrl, onProgress) {
+  const url = normalizeThemeDownloadUrl(rawUrl);
+  if (!url) {
+    throw new Error('Ingresa una URL válida de tu archivo .nexora.json.');
+  }
+
+  onProgress?.('Descargando tema desde URL...');
+  let text = '';
+
+  if (hasNativeTvBridge() && typeof window.NexoraNative.fetchText === 'function') {
+    const rawRes = window.NexoraNative.fetchText(url);
+    const parsedRes = JSON.parse(rawRes || '{}');
+    if (!parsedRes.ok) {
+      throw new Error(parsedRes.error || 'No se pudo descargar el archivo desde esa URL.');
+    }
+    text = parsedRes.body || '';
+  } else {
+    let res;
+    try {
+      res = await fetch(url, { cache: 'no-store' });
+    } catch {
+      throw new Error(
+        'No se pudo descargar desde el navegador (bloqueo CORS o sin conexión). Usa un enlace GitHub Raw / Gist o impórtalo dentro del APK Android TV.'
+      );
+    }
+    if (!res.ok) {
+      throw new Error(`El servidor respondió HTTP ${res.status}. Verifica que el enlace sea público.`);
+    }
+    text = await res.text();
+  }
+
+  return importThemeFromText(text, onProgress);
+}
+
+/**
+ * Imports a .nexora.json theme directly from a local Android TV file path (Download/ or USB).
+ */
+export async function importThemeFromNativePath(filePath, onProgress) {
+  if (!hasNativeTvBridge() || typeof window.NexoraNative.readLocalFile !== 'function') {
+    throw new Error('Lectura directa de carpetas solo disponible dentro del APK de Android TV.');
+  }
+  onProgress?.('Leyendo archivo desde Descargas / USB...');
+  const rawRes = window.NexoraNative.readLocalFile(filePath);
+  const parsedRes = JSON.parse(rawRes || '{}');
+  if (!parsedRes.ok) {
+    throw new Error(parsedRes.error || 'No se pudo leer el archivo local.');
+  }
+  return importThemeFromText(parsedRes.body || '', onProgress);
 }

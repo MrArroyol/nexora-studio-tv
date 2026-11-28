@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Package, SlidersHorizontal, Upload, X } from 'lucide-react';
+import { FolderSearch, Link2, Package, SlidersHorizontal, Upload, X } from 'lucide-react';
 import {
   ACCENT_THEMES,
   DEFAULT_CONFIG,
@@ -12,7 +12,13 @@ import {
 import { fetchCityWeather } from './lib/weather';
 import { getMediaObjectUrl, getMediaRecord } from './lib/mediaDb';
 import { loadScreenFromDb, saveScreenToDb } from './lib/netlifyDbClient';
-import { importThemePackage } from './lib/themeBundle';
+import {
+  hasNativeTvBridge,
+  importThemeFromNativePath,
+  importThemeFromUrl,
+  importThemePackage,
+  listNativeDeviceThemes,
+} from './lib/themeBundle';
 import TopNexoraBar from './components/TopNexoraBar';
 import EntertainmentPlayer from './components/EntertainmentPlayer';
 import PromoPlayer from './components/PromoPlayer';
@@ -71,6 +77,9 @@ export default function App() {
     }
   });
   const [firstRunProgress, setFirstRunProgress] = useState('');
+  const [firstRunUrl, setFirstRunUrl] = useState('');
+  const [firstRunBusy, setFirstRunBusy] = useState(false);
+  const [firstRunLocalFiles, setFirstRunLocalFiles] = useState([]);
   const [globalToast, setGlobalToast] = useState('');
   const [config, setConfig] = useState(() => loadConfig());
   const [now, setNow] = useState(() => new Date());
@@ -343,23 +352,72 @@ export default function App() {
     });
   }, []);
 
+  const applyImportedThemeResult = (res) => {
+    setConfig(res.config);
+    setShowFirstRunImport(false);
+    setFirstRunProgress('');
+    setFirstRunUrl('');
+    setGlobalToast(
+      `Tema "${res.themeName}" aplicado (${res.restoredMediaCount} archivo(s) restaurados).`
+    );
+    setTimeout(() => setGlobalToast(''), 5000);
+  };
+
   const handleFirstRunThemeImport = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setFirstRunBusy(true);
     setFirstRunProgress('Importando tema completo...');
     try {
       const res = await importThemePackage(file, setFirstRunProgress);
-      setConfig(res.config);
-      setShowFirstRunImport(false);
-      setFirstRunProgress('');
-      setGlobalToast(
-        `Tema "${res.themeName}" aplicado (${res.restoredMediaCount} archivo(s) restaurados).`
-      );
-      setTimeout(() => setGlobalToast(''), 5000);
+      applyImportedThemeResult(res);
     } catch (err) {
       setFirstRunProgress(err?.message || 'No se pudo leer el archivo de tema.');
     } finally {
+      setFirstRunBusy(false);
       e.target.value = '';
+    }
+  };
+
+  const handleFirstRunUrlImport = async (e) => {
+    e?.preventDefault?.();
+    if (!firstRunUrl.trim()) {
+      setFirstRunProgress('Pega una URL de tu archivo .nexora.json (GitHub, Drive, Dropbox o acortador).');
+      return;
+    }
+    setFirstRunBusy(true);
+    setFirstRunProgress('Descargando tema desde URL...');
+    try {
+      const res = await importThemeFromUrl(firstRunUrl.trim(), setFirstRunProgress);
+      applyImportedThemeResult(res);
+    } catch (err) {
+      setFirstRunProgress(err?.message || 'No se pudo descargar el tema desde esa URL.');
+    } finally {
+      setFirstRunBusy(false);
+    }
+  };
+
+  const handleFirstRunScanLocal = () => {
+    const files = listNativeDeviceThemes();
+    setFirstRunLocalFiles(files);
+    if (files.length === 0) {
+      setFirstRunProgress(
+        'No se encontraron archivos .nexora.json en Descargas ni USB. Copia el archivo a Download/ o impórtalo por URL.'
+      );
+    } else {
+      setFirstRunProgress(`Se encontraron ${files.length} archivo(s) de tema en tu TV Box:`);
+    }
+  };
+
+  const handleFirstRunNativePick = async (filePath) => {
+    setFirstRunBusy(true);
+    try {
+      const res = await importThemeFromNativePath(filePath, setFirstRunProgress);
+      applyImportedThemeResult(res);
+    } catch (err) {
+      setFirstRunProgress(err?.message || 'Error leyendo el archivo local.');
+    } finally {
+      setFirstRunBusy(false);
     }
   };
 
@@ -751,29 +809,71 @@ export default function App() {
         </div>
       )}
 
-      {/* First-Run Welcome Import Banner (shown on brand-new TV / screen with no saved theme yet) */}
+      {/* First-Run Welcome Import Banner (URL + Native USB/Download Scan + Local File) */}
       {showFirstRunImport && !studioTab && !controlOpen && (
-        <div className="fixed bottom-16 left-1/2 z-40 w-[92%] max-w-2xl -translate-x-1/2 rounded-2xl nexora-glass border-cyan-400/50 p-4 shadow-2xl shadow-black/80">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="fixed bottom-16 left-1/2 z-40 w-[94%] max-w-3xl -translate-x-1/2 rounded-2xl nexora-glass border-cyan-400/50 p-4 shadow-2xl shadow-black/80 space-y-3">
+          <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/20 text-cyan-300">
                 <Package className="h-5 w-5" />
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-bold text-white">
-                  ¿Pantalla nueva? Importa tu tema guardado
+                  ¿Pantalla nueva? Importa tu tema desde una URL o desde Descargas / USB
                 </p>
                 <p className="text-xs text-slate-300/85">
                   {firstRunProgress ||
-                    'Carga tu archivo .nexora.json para restaurar logo, galería, videos, reloj, cintillo y canales al instante.'}
+                    'Pega el enlace de tu archivo .nexora.json (GitHub, Google Drive, Dropbox o enlace corto) para restaurar todo al instante.'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-cyan-300 transition">
+            <button
+              type="button"
+              onClick={() => setShowFirstRunImport(false)}
+              title="Continuar con el diseño inicial"
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/20 transition"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Ahora no</span>
+            </button>
+          </div>
+
+          <form onSubmit={handleFirstRunUrlImport} className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[230px]">
+              <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cyan-300" />
+              <input
+                type="url"
+                value={firstRunUrl}
+                onChange={(e) => setFirstRunUrl(e.target.value)}
+                placeholder="https://raw.githubusercontent.com/.../tema.nexora.json (o Drive / Dropbox / bit.ly)"
+                className="w-full rounded-xl bg-black/55 border border-white/15 pl-9 pr-3 py-2 text-xs text-white placeholder-slate-400"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={firstRunBusy}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-cyan-300 disabled:opacity-50 transition"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              <span>{firstRunBusy ? 'Importando...' : 'Importar por URL'}</span>
+            </button>
+
+            {hasNativeTvBridge() ? (
+              <button
+                type="button"
+                disabled={firstRunBusy}
+                onClick={handleFirstRunScanLocal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-300 disabled:opacity-50 transition"
+              >
+                <FolderSearch className="h-3.5 w-3.5" />
+                <span>Buscar en USB / Descargas</span>
+              </button>
+            ) : (
+              <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-white/12 border border-white/15 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 transition">
                 <Upload className="h-3.5 w-3.5" />
-                <span>Importar Tema</span>
+                <span>Archivo local</span>
                 <input
                   type="file"
                   accept=".json,.nexora,.nexora.json"
@@ -781,17 +881,24 @@ export default function App() {
                   className="hidden"
                 />
               </label>
-              <button
-                type="button"
-                onClick={() => setShowFirstRunImport(false)}
-                title="Continuar con el diseño inicial"
-                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/20 transition"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span>Ahora no</span>
-              </button>
+            )}
+          </form>
+
+          {firstRunLocalFiles.length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {firstRunLocalFiles.map((f) => (
+                <button
+                  key={f.path}
+                  type="button"
+                  disabled={firstRunBusy}
+                  onClick={() => handleFirstRunNativePick(f.path)}
+                  className="rounded-xl bg-emerald-500/20 border border-emerald-400/45 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/35"
+                >
+                  {f.name}
+                </button>
+              ))}
             </div>
-          </div>
+          )}
         </div>
       )}
 

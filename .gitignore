@@ -6,3 +6,4 @@ dist/
 android/
 .DS_Store
 *.log
+*.apk

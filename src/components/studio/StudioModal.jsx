@@ -5,9 +5,11 @@ import {
   CloudDownload,
   Database,
   Download,
+  FolderSearch,
   HelpCircle,
   Image as ImageIcon,
   LayoutGrid,
+  Link2,
   Megaphone,
   Package,
   RotateCcw,
@@ -28,7 +30,11 @@ import { deleteMediaFile, formatBytes, saveMediaFile } from '../../lib/mediaDb';
 import {
   collectReferencedMediaIds,
   exportThemePackage,
+  hasNativeTvBridge,
+  importThemeFromNativePath,
+  importThemeFromUrl,
   importThemePackage,
+  listNativeDeviceThemes,
 } from '../../lib/themeBundle';
 import SourcesEditor from './SourcesEditor';
 import PromosEditor from './PromosEditor';
@@ -66,6 +72,8 @@ export default function StudioModal({
   const [statusNote, setStatusNote] = useState('');
   const [themeBusy, setThemeBusy] = useState(false);
   const [themeProgress, setThemeProgress] = useState('');
+  const [themeImportUrl, setThemeImportUrl] = useState('');
+  const [nativeThemeFiles, setNativeThemeFiles] = useState([]);
   const [edgeApiResult, setEdgeApiResult] = useState(null);
   const [edgeApiBusy, setEdgeApiBusy] = useState(false);
 
@@ -158,6 +166,56 @@ export default function StudioModal({
     } finally {
       setThemeBusy(false);
       e.target.value = '';
+    }
+  };
+
+  const handleImportThemeByUrl = async (e) => {
+    e?.preventDefault?.();
+    if (!themeImportUrl.trim()) {
+      setThemeProgress('Pega un enlace directo a tu archivo .nexora.json (GitHub, Google Drive, Dropbox o bit.ly).');
+      return;
+    }
+    setThemeBusy(true);
+    setThemeProgress('Descargando tema desde URL...');
+    try {
+      const result = await importThemeFromUrl(themeImportUrl.trim(), setThemeProgress);
+      onChange(result.config);
+      const summary = `Tema "${result.themeName}" descargado e importado (${result.restoredMediaCount} archivo(s) multimedia restaurados).`;
+      setThemeProgress(summary);
+      setThemeImportUrl('');
+      flashNote(summary);
+    } catch (err) {
+      setThemeProgress(err?.message || 'No se pudo descargar el tema desde esa URL.');
+      flashNote('Error descargando tema desde URL.');
+    } finally {
+      setThemeBusy(false);
+    }
+  };
+
+  const handleScanNativeThemes = () => {
+    const found = listNativeDeviceThemes();
+    setNativeThemeFiles(found);
+    if (found.length === 0) {
+      setThemeProgress(
+        'No se encontraron archivos .nexora.json en Descargas ni en memorias USB conectadas.'
+      );
+    } else {
+      setThemeProgress(`Se encontraron ${found.length} archivo(s) en tu TV Box. Elige uno para importarlo:`);
+    }
+  };
+
+  const handleImportNativeThemeFile = async (filePath) => {
+    setThemeBusy(true);
+    try {
+      const result = await importThemeFromNativePath(filePath, setThemeProgress);
+      onChange(result.config);
+      const summary = `Tema "${result.themeName}" restaurado desde almacenamiento (${result.restoredMediaCount} archivo(s)).`;
+      setThemeProgress(summary);
+      flashNote(summary);
+    } catch (err) {
+      setThemeProgress(err?.message || 'No se pudo leer el archivo local.');
+    } finally {
+      setThemeBusy(false);
     }
   };
 
@@ -488,6 +546,16 @@ export default function StudioModal({
                         </button>
                       )}
                     </div>
+
+                    <input
+                      type="url"
+                      value={config.logoUrl || ''}
+                      onChange={(e) =>
+                        onChange({ ...config, logoUrl: e.target.value, logoMediaId: '' })
+                      }
+                      placeholder="O pega URL de logo PNG transparente (útil en Android TV)"
+                      className="w-full rounded-xl bg-black/40 border border-white/12 px-3 py-2 text-xs text-white placeholder-slate-500"
+                    />
 
                     <div className="space-y-2 pt-1">
                       <div className="flex items-center justify-between text-[11px] text-slate-300">
@@ -905,28 +973,88 @@ export default function StudioModal({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-2.5">
+                  {/* Import Theme Directly From ANY URL (Ideal for Xiaomi Mi Box 3 / Android TV 9!) */}
+                  <form onSubmit={handleImportThemeByUrl} className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                      Importar Tema Completo desde URL (Recomendado para Xiaomi Mi Box 3)
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cyan-300" />
+                        <input
+                          type="url"
+                          value={themeImportUrl}
+                          onChange={(e) => setThemeImportUrl(e.target.value)}
+                          placeholder="https://raw.githubusercontent.com/.../tema.nexora.json (o Drive / Dropbox / bit.ly)"
+                          className="w-full rounded-xl bg-black/50 border border-white/15 pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-400"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={themeBusy}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-300 disabled:opacity-50 shrink-0 transition"
+                      >
+                        <Link2 className="h-4 w-4" />
+                        <span>{themeBusy ? 'Descargando...' : 'Descargar e Importar'}</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="flex flex-wrap gap-2.5 pt-1">
                     <button
                       type="button"
                       disabled={themeBusy}
                       onClick={handleExportThemePack}
-                      className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-5 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-cyan-300 disabled:opacity-50 transition"
+                      className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-cyan-300 disabled:opacity-50 transition"
                     >
                       <Download className="h-4 w-4" />
-                      <span>{themeBusy ? 'Procesando...' : 'Exportar Tema Completo (.nexora.json)'}</span>
+                      <span>{themeBusy ? 'Procesando...' : 'Exportar Tema (.nexora.json)'}</span>
                     </button>
 
-                    <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-emerald-400 px-5 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-300 transition">
-                      <Upload className="h-4 w-4" />
-                      <span>Importar Tema Completo</span>
-                      <input
-                        type="file"
-                        accept=".json,.nexora,.nexora.json"
-                        onChange={handleImportThemePack}
-                        className="hidden"
-                      />
-                    </label>
+                    {hasNativeTvBridge() ? (
+                      <button
+                        type="button"
+                        disabled={themeBusy}
+                        onClick={handleScanNativeThemes}
+                        className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:opacity-50 transition"
+                      >
+                        <FolderSearch className="h-4 w-4" />
+                        <span>Buscar en Descargas / USB (TV Box)</span>
+                      </button>
+                    ) : (
+                      <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-white/12 border border-white/15 px-4 py-2 text-xs font-bold text-white hover:bg-white/20 transition">
+                        <Upload className="h-4 w-4" />
+                        <span>Importar archivo local (PC/Celular)</span>
+                        <input
+                          type="file"
+                          accept=".json,.nexora,.nexora.json"
+                          onChange={handleImportThemePack}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
                   </div>
+
+                  {nativeThemeFiles.length > 0 && (
+                    <div className="space-y-1.5 rounded-xl bg-black/40 border border-amber-400/30 p-3">
+                      <p className="text-[11px] font-bold text-amber-200">
+                        Archivos encontrados en Descargas / USB:
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {nativeThemeFiles.map((f) => (
+                          <button
+                            key={f.path}
+                            type="button"
+                            disabled={themeBusy}
+                            onClick={() => handleImportNativeThemeFile(f.path)}
+                            className="rounded-lg bg-amber-400/20 border border-amber-400/45 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-400/35"
+                          >
+                            {f.name} ({formatBytes(f.size)})
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {themeProgress && (
                     <p className="rounded-xl bg-black/45 border border-cyan-400/25 px-3.5 py-2 text-xs font-medium text-cyan-100">
@@ -935,7 +1063,7 @@ export default function StudioModal({
                   )}
 
                   <p className="text-[11px] text-slate-300/80">
-                    Al abrir una pantalla o TV Box por primera vez, te aparecerá un botón directo para importar este archivo y dejar todo exactamente igual al instante.
+                    En Xiaomi Mi Box 3 (Android TV 9), usa <strong>Importar desde URL</strong> o <strong>Buscar en Descargas / USB</strong> para evitar el selector de archivos que Android TV no incluye.
                   </p>
                 </div>
 

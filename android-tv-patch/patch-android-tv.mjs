@@ -82,21 +82,53 @@ if (!xml.includes('android.intent.category.LEANBACK_LAUNCHER')) {
 
 fs.writeFileSync(manifestPath, xml, 'utf8');
 
-// 3. Patch MainActivity.java: Keep Screen On, Immersive Fullscreen, Autoplay without gesture, Mixed Content (Azteca 7 / Canal 5 HTTP streams!)
+// 3. Patch MainActivity.java:
+//    - Keep Screen On + Immersive Fullscreen
+//    - Autoplay without gesture + Mixed Content Allow (Azteca 7 / Canal 5 HTTP streams)
+//    - NexoraNative JS Bridge:
+//      * fetchText(url): CORS-free native HTTP(S) download with full redirect following (GitHub Releases, Google Drive, Dropbox, short links)
+//      * listLocalThemes(): Scans Download/ & USB drives directly on Android TV 9 (no broken DocumentsUI needed!)
+//      * readLocalFile(path): Reads selected .nexora.json directly from Download/ or USB
 const mainActivityJava = `package com.nexorastudio.tv;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
+    private boolean bridgeAttached = false;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        requestStoragePermissionIfNeeded();
+        configureTvWebView();
+        enterImmersiveMode();
     }
 
     @Override
@@ -114,6 +146,19 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void requestStoragePermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Build.VERSION.SDK_INT <= 32) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    new String[] { Manifest.permission.READ_EXTERNAL_STORAGE },
+                    1001
+                );
+            }
+        }
+    }
+
     private void configureTvWebView() {
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
@@ -124,6 +169,10 @@ public class MainActivity extends BridgeActivity {
             settings.setDatabaseEnabled(true);
             settings.setAllowFileAccess(true);
             settings.setAllowContentAccess(true);
+            if (!bridgeAttached) {
+                webView.addJavascriptInterface(new NexoraNativeBridge(), "NexoraNative");
+                bridgeAttached = true;
+            }
         }
     }
 
@@ -138,10 +187,146 @@ public class MainActivity extends BridgeActivity {
             | View.SYSTEM_UI_FLAG_FULLSCREEN
         );
     }
+
+    public class NexoraNativeBridge {
+        @JavascriptInterface
+        public String fetchText(String rawUrl) {
+            JSONObject out = new JSONObject();
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = rawUrl;
+                int redirects = 0;
+                while (redirects < 7) {
+                    URL url = new URL(currentUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(45000);
+                    conn.setRequestProperty("User-Agent", "NexoraStudioTV/1.0 (AndroidTV)");
+                    conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+
+                    int code = conn.getResponseCode();
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) {
+                            throw new Exception("Redirección sin destino (HTTP " + code + ")");
+                        }
+                        URL next = new URL(url, loc);
+                        currentUrl = next.toExternalForm();
+                        redirects++;
+                        continue;
+                    }
+
+                    if (code < 200 || code >= 300) {
+                        throw new Exception("El servidor respondió HTTP " + code);
+                    }
+
+                    InputStream in = new BufferedInputStream(conn.getInputStream());
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        baos.write(buf, 0, read);
+                    }
+                    in.close();
+                    conn.disconnect();
+
+                    out.put("ok", true);
+                    out.put("body", baos.toString(StandardCharsets.UTF_8.name()));
+                    return out.toString();
+                }
+                throw new Exception("Demasiadas redirecciones al descargar el archivo.");
+            } catch (Exception e) {
+                if (conn != null) conn.disconnect();
+                try {
+                    out.put("ok", false);
+                    out.put("error", e.getMessage() != null ? e.getMessage() : "Error de descarga");
+                } catch (Exception ignored) {}
+                return out.toString();
+            }
+        }
+
+        @JavascriptInterface
+        public String listLocalThemes() {
+            JSONArray arr = new JSONArray();
+            Set<String> seen = new HashSet<>();
+            List<File> dirs = new ArrayList<>();
+
+            dirs.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+            dirs.add(Environment.getExternalStorageDirectory());
+            dirs.add(new File("/sdcard/Download"));
+
+            // Also scan mounted USB drives under /storage/
+            File storageRoot = new File("/storage");
+            File[] volumes = storageRoot.listFiles();
+            if (volumes != null) {
+                for (File vol : volumes) {
+                    if (vol.isDirectory() && !"self".equals(vol.getName())) {
+                        dirs.add(vol);
+                        dirs.add(new File(vol, "Download"));
+                        dirs.add(new File(vol, "Downloads"));
+                    }
+                }
+            }
+
+            for (File dir : dirs) {
+                if (dir == null || !dir.exists() || !dir.isDirectory()) continue;
+                File[] files = dir.listFiles();
+                if (files == null) continue;
+                for (File f : files) {
+                    if (!f.isFile()) continue;
+                    String lower = f.getName().toLowerCase();
+                    if (!lower.endsWith(".json") && !lower.endsWith(".nexora")) continue;
+                    String abs = f.getAbsolutePath();
+                    if (seen.contains(abs)) continue;
+                    seen.add(abs);
+                    try {
+                        JSONObject item = new JSONObject();
+                        item.put("name", f.getName());
+                        item.put("path", abs);
+                        item.put("size", f.length());
+                        arr.put(item);
+                    } catch (Exception ignored) {}
+                }
+            }
+            return arr.toString();
+        }
+
+        @JavascriptInterface
+        public String readLocalFile(String filePath) {
+            JSONObject out = new JSONObject();
+            try {
+                if (filePath == null || (!filePath.startsWith("/storage/") && !filePath.startsWith("/sdcard/") && !filePath.startsWith("/mnt/"))) {
+                    throw new Exception("Ruta no permitida.");
+                }
+                File f = new File(filePath);
+                if (!f.exists() || !f.isFile()) {
+                    throw new Exception("El archivo ya no existe en el almacenamiento.");
+                }
+                FileInputStream fis = new FileInputStream(f);
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int read;
+                while ((read = fis.read(buf)) != -1) {
+                    baos.write(buf, 0, read);
+                }
+                fis.close();
+                out.put("ok", true);
+                out.put("body", baos.toString(StandardCharsets.UTF_8.name()));
+            } catch (Exception e) {
+                try {
+                    out.put("ok", false);
+                    out.put("error", e.getMessage() != null ? e.getMessage() : "Error al leer archivo");
+                } catch (Exception ignored) {}
+            }
+            return out.toString();
+        }
+    }
 }
 `;
 
 fs.mkdirSync(path.dirname(mainActivityPath), { recursive: true });
 fs.writeFileSync(mainActivityPath, mainActivityJava, 'utf8');
 
-console.log('Patched AndroidManifest.xml, tv_banner.xml, and MainActivity.java for Android TV (Mi Box 3) successfully.');
+console.log('Patched AndroidManifest.xml, tv_banner.xml, and MainActivity.java (with NexoraNative HTTP + USB bridge) successfully.');
