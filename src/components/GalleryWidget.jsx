@@ -92,11 +92,11 @@ export default function GalleryWidget({
         style={{ width: `${clampedSize}px` }}
       >
         <img
-          key={`${current.id}_${safeIndex}`}
           src={resolvedUrl}
           alt={current.title || 'Galería'}
+          decoding="async"
           style={{ maxHeight: `${clampedSize}px` }}
-          className={`${animClass} mx-auto w-full object-contain bg-transparent drop-shadow-[0_6px_18px_rgba(0,0,0,0.75)]`}
+          className={`${animClass} mx-auto w-full object-contain bg-transparent drop-shadow-[0_6px_18px_rgba(0,0,0,0.75)] transition-opacity duration-300`}
         />
       </div>
     </div>

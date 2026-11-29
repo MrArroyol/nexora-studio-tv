@@ -506,6 +506,40 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
             );
           })}
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+          <div>
+            <p className="text-[11px] font-bold text-white">
+              Alternancia segura anti-RAM (repeticiones antes de cambiar de video)
+            </p>
+            <p className="text-[10px] text-slate-400">
+              Reutiliza el mismo decodificador y vacía la RAM limpiamente entre videos para eliminar parpadeos y saturación.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {[
+              { n: 1, label: '1×' },
+              { n: 2, label: '2× (Rec.)' },
+              { n: 3, label: '3×' },
+              { n: 5, label: '5×' },
+            ].map((opt) => {
+              const active = (config.promoLoopRepeats ?? 2) === opt.n;
+              return (
+                <button
+                  key={opt.n}
+                  type="button"
+                  onClick={() => onChange({ ...config, promoLoopRepeats: opt.n })}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    active
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-white/8 text-slate-200 hover:bg-white/15'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Mode Selector Tabs */}

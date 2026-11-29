@@ -371,6 +371,7 @@ export const DEFAULT_CONFIG = {
   streamQuality: '480p', // '360p' | '480p' | '720p' | 'auto' | 'max'
   streamMaxFps: '30', // '24' | '30' | '60'
   promoVideoMode: 'hd', // 'hd' | '480p24' | '360p15' | 'slides'
+  promoLoopRepeats: 2, // Repeat each video promo N times before switching to prevent MediaCodec/RAM spikes
   pauseBgVideoInSplit: true,
 
   // Layout & signage behavior

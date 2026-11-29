@@ -269,11 +269,12 @@ export default React.memo(function EntertainmentPlayer({
           abrEwmaDefaultEstimate: startBitrate,
           abrBandWidthFactor: 0.8,
           abrBandWidthUpFactor: 0.6,
-          liveSyncDurationCount: 5,
-          liveMaxLatencyDurationCount: 12,
-          maxBufferLength: 35,
-          maxMaxBufferLength: 60,
-          backBufferLength: 8,
+          liveSyncDurationCount: performanceMode ? 4 : 5,
+          liveMaxLatencyDurationCount: performanceMode ? 9 : 12,
+          maxBufferLength: performanceMode ? 16 : 28,
+          maxMaxBufferLength: performanceMode ? 24 : 45,
+          maxBufferSize: performanceMode ? 16 * 1000 * 1000 : 35 * 1000 * 1000,
+          backBufferLength: performanceMode ? 4 : 8,
           maxAudioFramesDrift: 4,
           maxBufferHole: 1.0,
           highBufferWatchdogPeriod: 3,
@@ -580,7 +581,7 @@ export default React.memo(function EntertainmentPlayer({
           playsInline
           autoPlay
           disablePictureInPicture
-          preload="auto"
+          preload="metadata"
           loop={channel.type === 'video'}
           muted={muted}
           onPlaying={() => {

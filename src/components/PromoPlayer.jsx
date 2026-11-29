@@ -22,6 +22,19 @@ import {
 import { PROMO_QUALITY_OPTIONS } from '../data/defaults';
 import QrCodeBox from './QrCodeBox';
 
+function flushVideoElement(el) {
+  if (!el) return;
+  try {
+    el.pause();
+    el.removeAttribute('src');
+    // Calling load() after removeAttribute('src') forces Chromium / Android WebView
+    // to IMMEDIATELY release hardware MediaCodec and decoded RAM frame buffers!
+    el.load();
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
 export default React.memo(function PromoPlayer({
   promos = [],
   businessName,
@@ -30,6 +43,7 @@ export default React.memo(function PromoPlayer({
   logoSrc,
   muted = true,
   promoVideoMode = 'hd',
+  promoLoopRepeats = 2,
   onCyclePromoMode,
   onPromoSavedLocal,
   isFullscreen = false,
@@ -45,6 +59,7 @@ export default React.memo(function PromoPlayer({
 
   const [index, setIndex] = useState(0);
   const [resolvedUrl, setResolvedUrl] = useState('');
+  const [videoReady, setVideoReady] = useState(false);
   const [isPlayingLocal, setIsPlayingLocal] = useState(false);
   const [downloadState, setDownloadState] = useState(null); // { pct, downloadedBytes, totalBytes } | null
   const [slideFrames, setSlideFrames] = useState([]);
@@ -54,6 +69,10 @@ export default React.memo(function PromoPlayer({
   const videoRef = useRef(null);
   const progressBarRef = useRef(null);
   const lastProgressTickRef = useRef(0);
+  const repeatCounterRef = useRef(0);
+  const attachedSrcRef = useRef('');
+  const latestMutedRef = useRef(muted);
+  latestMutedRef.current = muted;
   const onPromoSavedLocalRef = useRef(onPromoSavedLocal);
   onPromoSavedLocalRef.current = onPromoSavedLocal;
 
@@ -68,15 +87,21 @@ export default React.memo(function PromoPlayer({
 
   const advance = () => {
     if (activePromos.length <= 1) return;
+    repeatCounterRef.current = 0;
     setIndex((prev) => (prev + 1) % activePromos.length);
   };
 
+  // Reset repeat counter when promo changes
+  useEffect(() => {
+    repeatCounterRef.current = 0;
+  }, [current?.id, safeIndex]);
+
   // Resolve local system file first; if remote URL, download ONCE asynchronously into
   // permanent storage so playback NEVER interrupts live TV/YouTube streams!
+  // IMPORTANT: Do NOT clear `resolvedUrl` to '' synchronously on local switch so the
+  // single persistent <video> element never unmounts/flashes "Cargando..."!
   useEffect(() => {
     let active = true;
-    setResolvedUrl('');
-    setIsPlayingLocal(false);
     setDownloadState(null);
     setSlideFrames([]);
     setSlideIdx(0);
@@ -87,7 +112,10 @@ export default React.memo(function PromoPlayer({
     }
 
     async function load() {
-      if (!current || current.kind === 'card') return;
+      if (!current || current.kind === 'card') {
+        if (active) setResolvedUrl('');
+        return;
+      }
 
       const resolved = await resolveLocalPromoSource(current);
       if (!active) return;
@@ -96,7 +124,12 @@ export default React.memo(function PromoPlayer({
       let savedLocally = resolved.isLocal;
 
       // If promo is still only a remote URL, download it permanently to the system ONCE!
-      if (!savedLocally && baseUrl && (baseUrl.startsWith('http://') || baseUrl.startsWith('https://'))) {
+      if (
+        !savedLocally &&
+        baseUrl &&
+        (baseUrl.startsWith('http://') || baseUrl.startsWith('https://'))
+      ) {
+        setResolvedUrl('');
         setDownloadState({ pct: 0, downloadedBytes: 0, totalBytes: 0 });
         const dl = await downloadMediaToSystem(baseUrl, {
           title: current.title || 'promo',
@@ -174,11 +207,82 @@ export default React.memo(function PromoPlayer({
     effectivePromoMode,
   ]);
 
+  const usingSlidesImages =
+    current?.kind === 'video' && effectivePromoMode === 'slides' && slideFrames.length > 0;
+
+  // SINGLE PERSISTENT <video> ENGINE:
+  // Imperatively swaps `src` on ONE reused <video> element with explicit MediaCodec/RAM flush
+  // + 180ms cooldown breath between files -> ZERO zombie decoders, ZERO RAM accumulation, ZERO flash!
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!current || current.kind !== 'video' || usingSlidesImages || !resolvedUrl || !el) {
+      if (el && attachedSrcRef.current) {
+        flushVideoElement(el);
+        attachedSrcRef.current = '';
+      }
+      setVideoReady(false);
+      return;
+    }
+
+    let cancelled = false;
+    let swapTimer = null;
+
+    const attachNextSource = () => {
+      if (cancelled || !videoRef.current) return;
+      const v = videoRef.current;
+      v.muted = latestMutedRef.current;
+      v.preload = 'metadata';
+      v.src = resolvedUrl;
+      attachedSrcRef.current = resolvedUrl;
+      v.load();
+
+      if (effectivePromoMode !== 'slides') {
+        const p = v.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            v.muted = true;
+            v.play().catch(() => {});
+          });
+        }
+      }
+    };
+
+    if (attachedSrcRef.current && attachedSrcRef.current !== resolvedUrl) {
+      // Smooth fade + immediate MediaCodec/RAM release + brief 180ms breath before next file
+      setVideoReady(false);
+      flushVideoElement(el);
+      attachedSrcRef.current = '';
+      swapTimer = setTimeout(attachNextSource, 180);
+    } else if (attachedSrcRef.current !== resolvedUrl) {
+      setVideoReady(false);
+      attachNextSource();
+    } else {
+      setVideoReady(true);
+      if (effectivePromoMode === 'slides') {
+        el.pause();
+      } else if (el.paused) {
+        el.play().catch(() => {});
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      if (swapTimer) clearTimeout(swapTimer);
+    };
+  }, [resolvedUrl, current?.kind, effectivePromoMode, usingSlidesImages]);
+
+  // Guaranteed MediaCodec/RAM cleanup on PromoPlayer unmount
+  useEffect(() => {
+    return () => {
+      flushVideoElement(videoRef.current);
+      attachedSrcRef.current = '';
+    };
+  }, []);
+
   // Zero-decoder keyframe slideshow timer (when effectivePromoMode === 'slides')
   useEffect(() => {
     if (!current || current.kind !== 'video' || effectivePromoMode !== 'slides') return;
 
-    // Case A: Extracted crisp JPEG keyframes -> cycle cleanly with <img> (zero video decoders!)
     if (slideFrames.length > 0) {
       const perFrameMs = 3000;
       let count = 0;
@@ -193,7 +297,6 @@ export default React.memo(function PromoPlayer({
       return () => clearInterval(timer);
     }
 
-    // Case B: Fallback when remote video blocked canvas CORS -> keep <video> PAUSED & step keyframes every 3.5s
     const el = videoRef.current;
     if (!el) return;
     el.pause();
@@ -268,8 +371,6 @@ export default React.memo(function PromoPlayer({
 
   const isCssTimed = current.kind !== 'video';
   const cssDurationSec = Math.max(4, Number(current.durationSec) || 10);
-  const usingSlidesImages =
-    current.kind === 'video' && effectivePromoMode === 'slides' && slideFrames.length > 0;
 
   return (
     <div className="group relative flex h-full w-full flex-col overflow-hidden rounded-2xl border border-white/12 bg-slate-950 shadow-2xl shadow-black/50">
@@ -302,53 +403,12 @@ export default React.memo(function PromoPlayer({
           <div className="relative h-full w-full bg-black">
             {usingSlidesImages ? (
               <img
-                key={`kf_${current.id}_${slideIdx}`}
                 src={slideFrames[slideIdx % slideFrames.length]}
                 alt={current.title || 'Promoción'}
-                className={`gallery-anim-fade h-full w-full ${current.fit === 'contain' ? 'object-contain' : 'object-cover'}`}
-              />
-            ) : resolvedUrl ? (
-              <video
-                ref={videoRef}
-                key={`${current.id}_${resolvedUrl}_${effectivePromoMode === 'slides' ? 'paused' : 'play'}`}
-                src={resolvedUrl}
-                className={`h-full w-full ${current.fit === 'contain' ? 'object-contain' : 'object-cover'}`}
-                autoPlay={effectivePromoMode !== 'slides'}
-                playsInline
-                disablePictureInPicture
-                preload="auto"
-                muted={muted}
-                loop={activePromos.length <= 1 && effectivePromoMode !== 'slides'}
-                onLoadedData={(e) => {
-                  if (effectivePromoMode === 'slides') {
-                    e.currentTarget.pause();
-                  }
-                }}
-                onTimeUpdate={(e) => {
-                  const nowTs = Date.now();
-                  if (nowTs - lastProgressTickRef.current < 450) return;
-                  lastProgressTickRef.current = nowTs;
-                  const el = e.currentTarget;
-                  if (progressBarRef.current && el.duration > 0) {
-                    const ratio = Math.min(1, Math.max(0, el.currentTime / el.duration));
-                    progressBarRef.current.style.transform = `scaleX(${ratio})`;
-                  }
-                }}
-                onStalled={(e) => {
-                  if (effectivePromoMode === 'slides') return;
-                  const el = e.currentTarget;
-                  setTimeout(() => {
-                    if (el && el.paused) el.play().catch(() => {});
-                  }, 1500);
-                }}
-                onEnded={() => {
-                  if (activePromos.length > 1) advance();
-                }}
-                onError={() => {
-                  if (activePromos.length > 1) {
-                    setTimeout(advance, 2500);
-                  }
-                }}
+                decoding="async"
+                className={`h-full w-full transition-opacity duration-300 ${
+                  current.fit === 'contain' ? 'object-contain' : 'object-cover'
+                }`}
               />
             ) : downloadState ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 p-5 text-center bg-slate-950">
@@ -369,9 +429,67 @@ export default React.memo(function PromoPlayer({
                 </p>
               </div>
             ) : (
-              <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
-                Cargando video promocional...
-              </div>
+              /* Single persistent <video> element reused across promos (NO key remount!) */
+              <video
+                ref={videoRef}
+                className={`h-full w-full transition-opacity duration-200 ${
+                  videoReady ? 'opacity-100' : 'opacity-0'
+                } ${current.fit === 'contain' ? 'object-contain' : 'object-cover'}`}
+                playsInline
+                disablePictureInPicture
+                preload="metadata"
+                muted={muted}
+                loop={activePromos.length <= 1 && effectivePromoMode !== 'slides'}
+                onLoadedData={(e) => {
+                  setVideoReady(true);
+                  if (effectivePromoMode === 'slides') {
+                    e.currentTarget.pause();
+                  }
+                }}
+                onPlaying={() => setVideoReady(true)}
+                onTimeUpdate={(e) => {
+                  const nowTs = Date.now();
+                  if (nowTs - lastProgressTickRef.current < 450) return;
+                  lastProgressTickRef.current = nowTs;
+                  const el = e.currentTarget;
+                  if (progressBarRef.current && el.duration > 0) {
+                    const ratio = Math.min(1, Math.max(0, el.currentTime / el.duration));
+                    progressBarRef.current.style.transform = `scaleX(${ratio})`;
+                  }
+                }}
+                onStalled={(e) => {
+                  if (effectivePromoMode === 'slides') return;
+                  const el = e.currentTarget;
+                  setTimeout(() => {
+                    if (el && el.paused && attachedSrcRef.current) {
+                      el.play().catch(() => {});
+                    }
+                  }, 1500);
+                }}
+                onEnded={(e) => {
+                  if (activePromos.length <= 1) return;
+                  const targetRepeats = Math.max(1, Number(promoLoopRepeats) || 2);
+                  if (repeatCounterRef.current + 1 < targetRepeats) {
+                    // Zero-cost in-place loop on same open decoder -> ZERO RAM spike & ZERO flash!
+                    repeatCounterRef.current += 1;
+                    const el = e.currentTarget;
+                    try {
+                      el.currentTime = 0;
+                      el.play().catch(() => {});
+                    } catch {
+                      advance();
+                    }
+                  } else {
+                    repeatCounterRef.current = 0;
+                    advance();
+                  }
+                }}
+                onError={() => {
+                  if (activePromos.length > 1) {
+                    setTimeout(advance, 2500);
+                  }
+                }}
+              />
             )}
 
             {/* Optional subtle overlay badge on video */}
@@ -408,6 +526,7 @@ export default React.memo(function PromoPlayer({
               <img
                 src={resolvedUrl}
                 alt={current.title || 'Promoción'}
+                decoding="async"
                 className={`h-full w-full ${current.fit === 'contain' ? 'object-contain' : 'object-cover'}`}
               />
             ) : (

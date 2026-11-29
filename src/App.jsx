@@ -649,6 +649,7 @@ export default function App() {
                       logoSrc={logoSrc}
                       muted={promoMuted}
                       promoVideoMode={config.promoVideoMode || 'hd'}
+                      promoLoopRepeats={config.promoLoopRepeats ?? 2}
                       onCyclePromoMode={cyclePromoVideoMode}
                       onPromoSavedLocal={handlePromoSavedLocal}
                       onOpenPromoManager={handleOpenPromos}
@@ -674,6 +675,7 @@ export default function App() {
                       logoSrc={logoSrc}
                       muted={promoMuted}
                       promoVideoMode={config.promoVideoMode || 'hd'}
+                      promoLoopRepeats={config.promoLoopRepeats ?? 2}
                       onCyclePromoMode={cyclePromoVideoMode}
                       onPromoSavedLocal={handlePromoSavedLocal}
                       onOpenPromoManager={handleOpenPromos}
@@ -739,6 +741,7 @@ export default function App() {
                       logoSrc={logoSrc}
                       muted={promoMuted}
                       promoVideoMode={config.promoVideoMode || 'hd'}
+                      promoLoopRepeats={config.promoLoopRepeats ?? 2}
                       onCyclePromoMode={cyclePromoVideoMode}
                       onPromoSavedLocal={handlePromoSavedLocal}
                       compact
@@ -785,6 +788,7 @@ export default function App() {
                     logoSrc={logoSrc}
                     muted={takeoverActive ? false : promoMuted}
                     promoVideoMode={config.promoVideoMode || 'hd'}
+                    promoLoopRepeats={config.promoLoopRepeats ?? 2}
                     onCyclePromoMode={cyclePromoVideoMode}
                     onPromoSavedLocal={handlePromoSavedLocal}
                     isFullscreen

@@ -924,6 +924,32 @@ export default function StudioModal({
                       );
                     })}
                   </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                    <div>
+                      <p className="text-[11px] font-bold text-white">
+                        Repeticiones por video promo antes de alternar (Anti-saturación RAM)
+                      </p>
+                      <p className="text-[10px] text-slate-300/80">
+                        Mantiene 1 solo decodificador abierto, vacía la RAM limpiamente al cambiar y reduce cambios bruscos sobre el stream.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {[1, 2, 3, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => onChange({ ...config, promoLoopRepeats: n })}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                            (config.promoLoopRepeats ?? 2) === n
+                              ? 'bg-cyan-400 text-slate-950'
+                              : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                          }`}
+                        >
+                          {n === 2 ? '2× (Rec.)' : `${n}×`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
