@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { getMediaObjectUrl } from '../lib/mediaDb';
-import { normalizeGoogleDriveUrl } from '../lib/urlParsers';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  downloadMediaToSystem,
+  resolveLocalPromoSource,
+} from '../lib/promoOptimizer';
 
-export default function GalleryWidget({
+export default React.memo(function GalleryWidget({
   enabled = false,
   items = [],
   position = 'bottom-left',
@@ -11,6 +13,7 @@ export default function GalleryWidget({
   durationSec = 6,
   transition = 'fade',
   transparentBg = true,
+  onGalleryItemSavedLocal,
 }) {
   const activeItems = useMemo(
     () => items.filter((it) => it && it.enabled !== false),
@@ -18,10 +21,14 @@ export default function GalleryWidget({
   );
 
   const [index, setIndex] = useState(0);
-  const [resolvedUrl, setResolvedUrl] = useState('');
+  // Map of itemId -> local URL (cached once so cycling every N sec uses 0 Wi-Fi & 0ms latency!)
+  const [urlMap, setUrlMap] = useState({});
+  const onSavedRef = useRef(onGalleryItemSavedLocal);
+  onSavedRef.current = onGalleryItemSavedLocal;
 
   const safeIndex = activeItems.length > 0 ? index % activeItems.length : 0;
   const current = activeItems[safeIndex] || null;
+  const resolvedUrl = current ? urlMap[current.id] || '' : '';
 
   // Cycle through gallery items automatically
   useEffect(() => {
@@ -33,28 +40,60 @@ export default function GalleryWidget({
     return () => clearInterval(timer);
   }, [enabled, activeItems.length, durationSec]);
 
-  // Resolve IndexedDB local PNG/WebP/JPG or remote URL
+  // Resolve ALL active gallery items ONCE to permanent local URLs.
+  // Any legacy external HTTP URL is downloaded ONCE asynchronously in the background
+  // and saved permanently to the system so it NEVER re-fetches over Wi-Fi during live streams!
   useEffect(() => {
+    if (!enabled || activeItems.length === 0) return;
     let active = true;
-    async function load() {
-      if (!enabled || !current) {
-        if (active) setResolvedUrl('');
-        return;
+
+    async function hydrateAll() {
+      const nextMap = {};
+      const pendingRemote = [];
+
+      for (const item of activeItems) {
+        const res = await resolveLocalPromoSource(item);
+        if (!active) return;
+        if (res.url) {
+          nextMap[item.id] = res.url;
+        }
+        if (
+          !res.isLocal &&
+          res.url &&
+          (res.url.startsWith('http://') || res.url.startsWith('https://'))
+        ) {
+          pendingRemote.push({ item, url: res.url });
+        }
       }
-      if (current.mediaId) {
-        const objUrl = await getMediaObjectUrl(current.mediaId);
-        if (active) setResolvedUrl(objUrl || '');
-        return;
-      }
+
       if (active) {
-        setResolvedUrl(normalizeGoogleDriveUrl(current.url || ''));
+        setUrlMap(nextMap);
+      }
+
+      // Download any external gallery images sequentially once into permanent system storage
+      for (const entry of pendingRemote) {
+        if (!active) return;
+        const dl = await downloadMediaToSystem(entry.url, {
+          title: entry.item.title || 'galeria',
+          kind: 'gallery',
+        }).catch(() => ({ ok: false }));
+        if (!active) return;
+        if (dl?.ok && dl.localUrl) {
+          setUrlMap((prev) => ({ ...prev, [entry.item.id]: dl.localUrl }));
+          onSavedRef.current?.(entry.item.id, {
+            mediaId: dl.mediaId || '',
+            localNativePath: dl.localNativePath || '',
+            localSizeBytes: dl.size || 0,
+          });
+        }
       }
     }
-    load();
+
+    hydrateAll();
     return () => {
       active = false;
     };
-  }, [enabled, current?.id, current?.mediaId, current?.url]);
+  }, [enabled, activeItems]);
 
   if (!enabled || !current || !resolvedUrl) return null;
 
@@ -101,4 +140,4 @@ export default function GalleryWidget({
       </div>
     </div>
   );
-}
+});

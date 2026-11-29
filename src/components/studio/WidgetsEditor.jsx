@@ -3,7 +3,10 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  CheckCircle2,
   Clock,
+  CloudDownload,
+  Download,
   Eye,
   EyeOff,
   Images,
@@ -13,7 +16,12 @@ import {
   Upload,
 } from 'lucide-react';
 import { CLOCK_WIDGET_STYLES, GALLERY_TRANSITIONS } from '../../data/defaults';
-import { deleteMediaFile, saveMediaFile } from '../../lib/mediaDb';
+import { deleteMediaFile, formatBytes, saveMediaFile } from '../../lib/mediaDb';
+import {
+  deleteNativeMediaIfAny,
+  downloadMediaToSystem,
+  isPromoSavedLocally,
+} from '../../lib/promoOptimizer';
 import { ClockDesignPreview } from '../ClockWidget';
 import { formatDateSpanish, useSelfTickingTime } from '../LiveClockText';
 
@@ -29,12 +37,92 @@ export default function WidgetsEditor({ config, onChange }) {
   const dateShort = formatDateSpanish(now).short;
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
+  const [urlSaveLocal, setUrlSaveLocal] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [downloadingId, setDownloadingId] = useState('');
   const [feedback, setFeedback] = useState('');
 
   const showMsg = (msg) => {
     setFeedback(msg);
-    setTimeout(() => setFeedback(''), 4000);
+    setTimeout(() => setFeedback(''), 5500);
+  };
+
+  const externalGalleryItems = (config.galleryItems || []).filter(
+    (it) => it && it.url && /^https?:\/\//i.test(it.url) && !isPromoSavedLocally(it)
+  );
+
+  const handleSaveSingleGalleryLocal = async (item) => {
+    if (!item?.url || busy) return;
+    setBusy(true);
+    setDownloadingId(item.id);
+    try {
+      const res = await downloadMediaToSystem(item.url, {
+        title: item.title || 'galeria',
+        kind: 'gallery',
+      });
+      if (res.ok) {
+        onChange({
+          ...config,
+          galleryItems: (config.galleryItems || []).map((g) =>
+            g.id === item.id
+              ? {
+                  ...g,
+                  mediaId: res.mediaId || g.mediaId || '',
+                  localNativePath: res.localNativePath || g.localNativePath || '',
+                  localSizeBytes: res.size || g.localSizeBytes || 0,
+                }
+              : g
+          ),
+        });
+        showMsg(
+          `"${item.title || 'Imagen'}" guardada permanentemente en el sistema (${formatBytes(res.size)}). Ya no consultará internet.`
+        );
+      } else {
+        showMsg(res.error || 'No se pudo descargar la imagen al sistema.');
+      }
+    } finally {
+      setDownloadingId('');
+      setBusy(false);
+    }
+  };
+
+  const handleSaveAllGalleryLocal = async () => {
+    if (externalGalleryItems.length === 0 || busy) return;
+    setBusy(true);
+    let okCount = 0;
+    let nextItems = [...(config.galleryItems || [])];
+    try {
+      for (let i = 0; i < externalGalleryItems.length; i += 1) {
+        const item = externalGalleryItems[i];
+        setDownloadingId(item.id);
+        const res = await downloadMediaToSystem(item.url, {
+          title: item.title || `galeria_${i + 1}`,
+          kind: 'gallery',
+        });
+        if (res.ok) {
+          okCount += 1;
+          nextItems = nextItems.map((g) =>
+            g.id === item.id
+              ? {
+                  ...g,
+                  mediaId: res.mediaId || g.mediaId || '',
+                  localNativePath: res.localNativePath || g.localNativePath || '',
+                  localSizeBytes: res.size || g.localSizeBytes || 0,
+                }
+              : g
+          );
+          onChange({ ...config, galleryItems: nextItems });
+        }
+      }
+      showMsg(
+        okCount > 0
+          ? `¡Listo! Se guardaron ${okCount} imagen(es) de la galería en el sistema. Ya corren 100% locales sin trabar el stream.`
+          : 'El servidor bloqueó la descarga desde navegador (CORS). En tu APK Android TV se descargarán automáticamente sin bloqueo.'
+      );
+    } finally {
+      setDownloadingId('');
+      setBusy(false);
+    }
   };
 
   const handleUploadGalleryFiles = async (e) => {
@@ -67,13 +155,48 @@ export default function WidgetsEditor({ config, onChange }) {
     }
   };
 
-  const handleAddGalleryUrl = (e) => {
+  const handleAddGalleryUrl = async (e) => {
     e.preventDefault();
-    if (!urlInput.trim()) return;
+    const trimmed = urlInput.trim();
+    if (!trimmed) return;
+    const title = titleInput.trim() || 'Imagen galería';
+
+    let localMeta = { mediaId: '', localNativePath: '', localSizeBytes: 0 };
+    let msg = 'Imagen agregada a la galería flotante.';
+
+    if (urlSaveLocal && /^https?:\/\//i.test(trimmed)) {
+      setBusy(true);
+      try {
+        const res = await downloadMediaToSystem(trimmed, {
+          title,
+          kind: 'gallery',
+        });
+        if (res.ok) {
+          localMeta = {
+            mediaId: res.mediaId || '',
+            localNativePath: res.localNativePath || '',
+            localSizeBytes: res.size || 0,
+          };
+          msg = `Imagen descargada y guardada en el sistema (${formatBytes(res.size)}). Ya no gastará Wi-Fi ni trabará el stream.`;
+        } else if (res.corsBlocked) {
+          msg =
+            'Imagen agregada por URL. En navegador PC el servidor bloqueó CORS, pero en tu APK Android TV se guardará localmente en automático.';
+        } else {
+          showMsg(res.error || 'No se pudo descargar la imagen.');
+          return;
+        }
+      } finally {
+        setBusy(false);
+      }
+    }
+
     const item = {
       id: `gal_url_${Date.now()}`,
-      title: titleInput.trim() || 'Imagen galería',
-      url: urlInput.trim(),
+      title,
+      url: trimmed,
+      mediaId: localMeta.mediaId,
+      localNativePath: localMeta.localNativePath,
+      localSizeBytes: localMeta.localSizeBytes,
       enabled: true,
     };
     onChange({
@@ -83,7 +206,7 @@ export default function WidgetsEditor({ config, onChange }) {
     });
     setUrlInput('');
     setTitleInput('');
-    showMsg('Imagen agregada a la galería flotante.');
+    showMsg(msg);
   };
 
   const toggleGalleryItem = (id) => {
@@ -107,6 +230,9 @@ export default function WidgetsEditor({ config, onChange }) {
   const removeGalleryItem = async (item) => {
     if (item.mediaId) {
       await deleteMediaFile(item.mediaId).catch(() => {});
+    }
+    if (item.localNativePath) {
+      deleteNativeMediaIfAny(item.localNativePath);
     }
     onChange({
       ...config,
@@ -406,6 +532,32 @@ export default function WidgetsEditor({ config, onChange }) {
           </div>
         </div>
 
+        {/* Warning Banner when any gallery image is still loading from an external URL */}
+        {externalGalleryItems.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 p-3.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CloudDownload className="h-5 w-5 shrink-0 text-emerald-300" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white">
+                  {externalGalleryItems.length} imagen(es) de galería cargando desde URL externa
+                </p>
+                <p className="text-[11px] text-slate-300/85">
+                  Guárdalas permanentemente en el sistema para que al rotar cada {config.galleryWidgetDurationSec || 6}s no vuelvan a descargar por Wi-Fi ni traben el stream.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSaveAllGalleryLocal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50 transition"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>{busy ? 'Guardando...' : 'Guardar todas en el sistema'}</span>
+            </button>
+          </div>
+        )}
+
         {/* Upload PNGs or Add Image URL */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="cursor-pointer flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-400/40 bg-emerald-400/[0.06] p-4 text-xs font-bold text-emerald-100 hover:bg-emerald-400/[0.12] transition">
@@ -420,50 +572,95 @@ export default function WidgetsEditor({ config, onChange }) {
             />
           </label>
 
-          <form onSubmit={handleAddGalleryUrl} className="flex gap-2 items-center rounded-2xl border border-white/10 bg-white/[0.03] p-3">
-            <Link2 className="h-4 w-4 text-slate-400 shrink-0" />
-            <input
-              type="text"
-              value={titleInput}
-              onChange={(e) => setTitleInput(e.target.value)}
-              placeholder="Nombre"
-              className="w-24 rounded-lg bg-black/40 border border-white/12 px-2.5 py-2 text-xs text-white placeholder-slate-500"
-            />
-            <input
-              type="url"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="URL imagen PNG o Google Drive"
-              className="flex-1 min-w-0 rounded-lg bg-black/40 border border-white/12 px-2.5 py-2 text-xs text-white placeholder-slate-500"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Añadir</span>
-            </button>
+          <form onSubmit={handleAddGalleryUrl} className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+            <div className="flex gap-2 items-center">
+              <Link2 className="h-4 w-4 text-slate-400 shrink-0" />
+              <input
+                type="text"
+                value={titleInput}
+                onChange={(e) => setTitleInput(e.target.value)}
+                placeholder="Nombre"
+                className="w-24 rounded-lg bg-black/40 border border-white/12 px-2.5 py-2 text-xs text-white placeholder-slate-500"
+              />
+              <input
+                type="url"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="URL imagen PNG o Google Drive"
+                className="flex-1 min-w-0 rounded-lg bg-black/40 border border-white/12 px-2.5 py-2 text-xs text-white placeholder-slate-500"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50 shrink-0"
+              >
+                {urlSaveLocal ? <Download className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                <span>{urlSaveLocal ? 'Guardar' : 'Añadir'}</span>
+              </button>
+            </div>
+            <label className="inline-flex items-center gap-2 text-[11px] text-emerald-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={urlSaveLocal}
+                onChange={(e) => setUrlSaveLocal(e.target.checked)}
+                className="h-3.5 w-3.5 accent-emerald-400"
+              />
+              <span>Descargar y guardar permanentemente en el sistema (0 cortes de stream)</span>
+            </label>
           </form>
         </div>
 
         {/* Gallery Items List */}
-        <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-          {(config.galleryItems || []).map((item, idx) => (
-            <div
-              key={item.id}
-              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
-                item.enabled === false
-                  ? 'border-white/5 bg-white/[0.02] opacity-55'
-                  : 'border-white/10 bg-white/[0.04]'
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold text-white">{item.title || 'Imagen'}</p>
-                <p className="truncate text-[10px] text-slate-400">
-                  {item.mediaId ? 'Imagen local en dispositivo (IndexedDB)' : 'Imagen externa / SVG'}
-                </p>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
+        <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+          {(config.galleryItems || []).map((item, idx) => {
+            const isLocal = isPromoSavedLocally(item);
+            const isExternalHttp = Boolean(item.url && /^https?:\/\//i.test(item.url) && !isLocal);
+            return (
+              <div
+                key={item.id}
+                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                  item.enabled === false
+                    ? 'border-white/5 bg-white/[0.02] opacity-55'
+                    : 'border-white/10 bg-white/[0.04]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <p className="truncate text-xs font-semibold text-white">{item.title || 'Imagen'}</p>
+                    {isLocal ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2 py-0.5 text-[9px] font-bold text-emerald-200">
+                        <CheckCircle2 className="h-2.5 w-2.5" />
+                        <span>
+                          En sistema{item.localSizeBytes ? ` · ${formatBytes(item.localSizeBytes)}` : ''}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 text-[9px] font-bold text-amber-200">
+                        URL externa
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-[10px] text-slate-400">
+                    {isLocal
+                      ? item.url?.startsWith('data:')
+                        ? 'Imagen integrada (local)'
+                        : 'Imagen guardada permanentemente en el sistema (0 Wi-Fi)'
+                      : 'Imagen externa — guárdala en el sistema para evitar cortes'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {isExternalHttp && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSaveSingleGalleryLocal(item)}
+                      title="Descargar y guardar en el sistema"
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-400/20 border border-emerald-400/40 px-2 py-1 text-[10px] font-bold text-emerald-200 hover:bg-emerald-400/30 disabled:opacity-50"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>{downloadingId === item.id ? 'Bajando...' : 'Guardar'}</span>
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() => toggleGalleryItem(item.id)}
@@ -487,16 +684,17 @@ export default function WidgetsEditor({ config, onChange }) {
                 >
                   <ArrowDown className="h-3.5 w-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => removeGalleryItem(item)}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/30"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => removeGalleryItem(item)}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/30"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

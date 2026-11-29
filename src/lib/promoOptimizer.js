@@ -67,6 +67,9 @@ export function hasNativeMediaDownloader() {
 export function isPromoSavedLocally(promo) {
   if (!promo || promo.kind === 'card') return true;
   if (promo.mediaId) return true;
+  if (promo.url && (promo.url.startsWith('data:') || promo.url.startsWith('blob:'))) {
+    return true;
+  }
   if (promo.localNativePath) {
     if (
       typeof window !== 'undefined' &&
@@ -166,7 +169,12 @@ export async function resolveLocalPromoSource(promo) {
     }
   }
 
-  // 3. Not saved locally yet -> return normalized remote URL
+  // 3. Inline data: or blob: URL -> already local
+  if (promo.url && (promo.url.startsWith('data:') || promo.url.startsWith('blob:'))) {
+    return { url: promo.url, isLocal: true };
+  }
+
+  // 4. Not saved locally yet -> return normalized remote URL
   return {
     url: normalizeDirectMediaUrl(promo.url || ''),
     isLocal: false,

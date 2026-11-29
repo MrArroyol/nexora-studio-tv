@@ -147,8 +147,15 @@ export async function exportThemePackage(config, onProgress) {
       .replace(/^-|-$/g, '') || 'nexora-tema';
 
   const portableConfig = structuredClone(config);
+  delete portableConfig.logoLocalNativePath;
+  delete portableConfig.customWallpaperLocalNativePath;
   if (Array.isArray(portableConfig.promos)) {
     portableConfig.promos = portableConfig.promos.map(({ localNativePath, ...rest }) => rest);
+  }
+  if (Array.isArray(portableConfig.galleryItems)) {
+    portableConfig.galleryItems = portableConfig.galleryItems.map(
+      ({ localNativePath, ...rest }) => rest
+    );
   }
 
   const bundle = {
@@ -226,7 +233,9 @@ export async function importThemeFromText(text, onProgress) {
     ...rawConfig,
     version: DEFAULT_CONFIG.version,
     logoMediaId: remapId(rawConfig.logoMediaId),
+    logoLocalNativePath: undefined,
     customWallpaperMediaId: remapId(rawConfig.customWallpaperMediaId),
+    customWallpaperLocalNativePath: undefined,
     channels: Array.isArray(rawConfig.channels)
       ? rawConfig.channels.map((ch) => ({
           ...ch,
@@ -244,14 +253,17 @@ export async function importThemeFromText(text, onProgress) {
       ? rawConfig.galleryItems.map((g) => ({
           ...g,
           mediaId: g.mediaId ? remapId(g.mediaId) : undefined,
+          localNativePath: undefined,
         }))
       : structuredClone(DEFAULT_CONFIG.galleryItems),
   };
 
-  // Pre-download any remote URL promo videos/images permanently into system storage
-  // BEFORE playback starts so they NEVER interrupt YouTube or TV streams!
+  // Pre-download ALL remote theme media permanently into system storage BEFORE playback starts
+  // (promos, gallery widget images, business logo, and custom wallpaper) -> ZERO Wi-Fi interruptions!
+  const isRemoteHttp = (u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim());
+
   const remotePromos = nextConfig.promos.filter(
-    (p) => (p.kind === 'video' || p.kind === 'image') && p.url && !p.mediaId && !p.localNativePath
+    (p) => (p.kind === 'video' || p.kind === 'image') && isRemoteHttp(p.url) && !p.mediaId
   );
   for (let i = 0; i < remotePromos.length; i += 1) {
     const promo = remotePromos[i];
@@ -273,6 +285,52 @@ export async function importThemeFromText(text, onProgress) {
       promo.mediaId = dl.mediaId || promo.mediaId || '';
       promo.localNativePath = dl.localNativePath || '';
       promo.localSizeBytes = dl.size || 0;
+      restoredMediaCount += 1;
+    }
+  }
+
+  const remoteGallery = nextConfig.galleryItems.filter(
+    (g) => g && isRemoteHttp(g.url) && !g.mediaId
+  );
+  for (let i = 0; i < remoteGallery.length; i += 1) {
+    const gItem = remoteGallery[i];
+    onProgress?.(
+      `Guardando imagen de galería ${i + 1} de ${remoteGallery.length} en el sistema...`
+    );
+    const dl = await downloadMediaToSystem(gItem.url, {
+      title: gItem.title || `galeria_${i + 1}`,
+      kind: 'gallery',
+    }).catch(() => ({ ok: false }));
+    if (dl?.ok) {
+      gItem.mediaId = dl.mediaId || gItem.mediaId || '';
+      gItem.localNativePath = dl.localNativePath || '';
+      gItem.localSizeBytes = dl.size || 0;
+      restoredMediaCount += 1;
+    }
+  }
+
+  if (isRemoteHttp(nextConfig.logoUrl) && !nextConfig.logoMediaId) {
+    onProgress?.('Guardando logo del negocio en el sistema...');
+    const dl = await downloadMediaToSystem(nextConfig.logoUrl, {
+      title: 'logo_negocio',
+      kind: 'logo',
+    }).catch(() => ({ ok: false }));
+    if (dl?.ok) {
+      nextConfig.logoMediaId = dl.mediaId || '';
+      nextConfig.logoLocalNativePath = dl.localNativePath || '';
+      restoredMediaCount += 1;
+    }
+  }
+
+  if (isRemoteHttp(nextConfig.customWallpaperUrl) && !nextConfig.customWallpaperMediaId) {
+    onProgress?.('Guardando fondo de pantalla en el sistema...');
+    const dl = await downloadMediaToSystem(nextConfig.customWallpaperUrl, {
+      title: 'fondo_pantalla',
+      kind: 'wallpaper',
+    }).catch(() => ({ ok: false }));
+    if (dl?.ok) {
+      nextConfig.customWallpaperMediaId = dl.mediaId || '';
+      nextConfig.customWallpaperLocalNativePath = dl.localNativePath || '';
       restoredMediaCount += 1;
     }
   }

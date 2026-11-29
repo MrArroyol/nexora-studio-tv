@@ -14,6 +14,7 @@ import {
 } from './data/defaults';
 import { fetchCityWeather } from './lib/weather';
 import { getMediaObjectUrl, getMediaRecord } from './lib/mediaDb';
+import { downloadMediaToSystem, resolveLocalPromoSource } from './lib/promoOptimizer';
 import { loadScreenFromDb, saveScreenToDb } from './lib/netlifyDbClient';
 import {
   hasNativeTvBridge,
@@ -94,27 +95,59 @@ export default function App() {
     };
   }, [config.city]);
 
-  // Resolve local business logo from IndexedDB
+  // Resolve business logo (local system storage first; auto-saves external logo ONCE)
   useEffect(() => {
     let active = true;
     async function resolveLogo() {
-      if (config.logoMediaId) {
-        const objUrl = await getMediaObjectUrl(config.logoMediaId);
-        if (active) setLogoSrc(objUrl || '');
-      } else {
-        setLogoSrc(config.logoUrl || '');
+      const res = await resolveLocalPromoSource({
+        mediaId: config.logoMediaId,
+        localNativePath: config.logoLocalNativePath,
+        url: config.logoUrl,
+      });
+      if (!active) return;
+      setLogoSrc(res.url || '');
+
+      if (!res.isLocal && res.url && /^https?:\/\//i.test(res.url)) {
+        const dl = await downloadMediaToSystem(res.url, {
+          title: 'logo_negocio',
+          kind: 'logo',
+        }).catch(() => ({ ok: false }));
+        if (!active || !dl?.ok) return;
+        setLogoSrc(dl.localUrl || res.url);
+        setConfig((prev) =>
+          prev.logoUrl === config.logoUrl && !prev.logoMediaId && !prev.logoLocalNativePath
+            ? {
+                ...prev,
+                logoMediaId: dl.mediaId || '',
+                logoLocalNativePath: dl.localNativePath || '',
+              }
+            : prev
+        );
       }
     }
     resolveLogo();
     return () => {
       active = false;
     };
-  }, [config.logoMediaId, config.logoUrl]);
+  }, [config.logoMediaId, config.logoLocalNativePath, config.logoUrl]);
 
-  // Resolve custom wallpaper (image or video) from IndexedDB
+  // Resolve custom wallpaper (local system storage first)
   useEffect(() => {
     let active = true;
     async function resolveWallpaper() {
+      if (config.customWallpaperLocalNativePath) {
+        const res = await resolveLocalPromoSource({
+          localNativePath: config.customWallpaperLocalNativePath,
+          url: config.customWallpaperUrl,
+        });
+        if (active && res.url) {
+          setWallpaperMedia({
+            url: res.url,
+            isVideo: /\.(mp4|webm)(\?|$)/i.test(res.url) || /\.(mp4|webm)(\?|$)/i.test(config.customWallpaperUrl || ''),
+          });
+          return;
+        }
+      }
       if (config.customWallpaperMediaId) {
         const rec = await getMediaRecord(config.customWallpaperMediaId);
         const objUrl = await getMediaObjectUrl(config.customWallpaperMediaId);
@@ -137,7 +170,11 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [config.customWallpaperMediaId, config.customWallpaperUrl]);
+  }, [
+    config.customWallpaperMediaId,
+    config.customWallpaperLocalNativePath,
+    config.customWallpaperUrl,
+  ]);
 
   // Scheduled Fullscreen Promo Takeover
   const triggerTakeover = useCallback(() => {
@@ -377,6 +414,31 @@ export default function App() {
         };
       });
       return changed ? { ...prev, promos: nextPromos } : prev;
+    });
+  }, []);
+
+  // Persist locally-downloaded gallery image path/mediaId so GalleryWidget NEVER hits Wi-Fi!
+  const handleGalleryItemSavedLocal = useCallback((itemId, localMeta) => {
+    if (!itemId || (!localMeta?.mediaId && !localMeta?.localNativePath)) return;
+    setConfig((prev) => {
+      let changed = false;
+      const nextItems = (prev.galleryItems || []).map((item) => {
+        if (item.id !== itemId) return item;
+        if (
+          (localMeta.mediaId && item.mediaId === localMeta.mediaId) ||
+          (localMeta.localNativePath && item.localNativePath === localMeta.localNativePath)
+        ) {
+          return item;
+        }
+        changed = true;
+        return {
+          ...item,
+          mediaId: localMeta.mediaId || item.mediaId || '',
+          localNativePath: localMeta.localNativePath || item.localNativePath || '',
+          localSizeBytes: localMeta.localSizeBytes || item.localSizeBytes || 0,
+        };
+      });
+      return changed ? { ...prev, galleryItems: nextItems } : prev;
     });
   }, []);
 
@@ -838,6 +900,7 @@ export default function App() {
               durationSec={config.galleryWidgetDurationSec}
               transition={config.galleryWidgetTransition}
               transparentBg={config.galleryWidgetTransparentBg !== false}
+              onGalleryItemSavedLocal={handleGalleryItemSavedLocal}
             />
           </div>
         )}
