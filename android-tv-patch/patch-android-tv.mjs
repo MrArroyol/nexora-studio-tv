@@ -508,7 +508,12 @@ public class MainActivity extends BridgeActivity {
         public String getMediaDownloadStatus(String jobId) {
             JSONObject st = jobId != null ? downloadJobs.get(jobId) : null;
             if (st == null) {
-                return "{\"status\":\"unknown\",\"progress\":0}";
+                JSONObject unknown = new JSONObject();
+                try {
+                    unknown.put("status", "unknown");
+                    unknown.put("progress", 0);
+                } catch (Exception ignored) {}
+                return unknown.toString();
             }
             return st.toString();
         }
