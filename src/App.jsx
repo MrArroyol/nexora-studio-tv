@@ -54,6 +54,7 @@ export default function App() {
   const [studioTab, setStudioTab] = useState('');
   const [takeoverActive, setTakeoverActive] = useState(false);
   const [takeoverRemaining, setTakeoverRemaining] = useState(0);
+  const [interludeTriggerNonce, setInterludeTriggerNonce] = useState(0);
   const [syncStatus, setSyncStatus] = useState('');
   const [dbStatus, setDbStatus] = useState({ busy: false, message: '', screens: [] });
 
@@ -175,6 +176,19 @@ export default function App() {
     config.customWallpaperLocalNativePath,
     config.customWallpaperUrl,
   ]);
+
+  // Scheduled Fullscreen Promo Takeover
+  const triggerTickerInterlude = useCallback(() => {
+    setStudioTab('');
+    setControlOpen(false);
+    setConfig((prev) => {
+      if (prev.layout === 'nexora-home') {
+        return { ...prev, layout: 'tv-only', showTicker: true, showTickerInTvOnly: true };
+      }
+      return prev;
+    });
+    setInterludeTriggerNonce((n) => n + 1);
+  }, []);
 
   // Scheduled Fullscreen Promo Takeover
   const triggerTakeover = useCallback(() => {
@@ -540,6 +554,9 @@ export default function App() {
         e.preventDefault();
         if (takeoverActive) setTakeoverActive(false);
         else triggerTakeover();
+      } else if (key === 'i') {
+        e.preventDefault();
+        triggerTickerInterlude();
       } else if (e.key === 'PageUp' || e.key === 'ChannelUp') {
         e.preventDefault();
         stepChannel(1);
@@ -550,7 +567,16 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [studioTab, controlOpen, takeoverActive, cycleLayout, cycleAudio, stepChannel, triggerTakeover]);
+  }, [
+    studioTab,
+    controlOpen,
+    takeoverActive,
+    cycleLayout,
+    cycleAudio,
+    stepChannel,
+    triggerTakeover,
+    triggerTickerInterlude,
+  ]);
 
   const wallpaperPreset =
     WALLPAPER_PRESETS.find((w) => w.id === config.wallpaperId) || WALLPAPER_PRESETS[0];
@@ -865,8 +891,11 @@ export default function App() {
               )}
             </main>
 
-            {/* Commercial Ticker Bar (shown in L-Bar or whenever enabled outside TV-only) */}
+            {/* Commercial Ticker Bar + Creative Miniature Interludes (now also supported in Solo TV!) */}
             {(effectiveLayout === 'l-bar' ||
+              (effectiveLayout === 'tv-only' &&
+                config.showTicker !== false &&
+                config.showTickerInTvOnly !== false) ||
               (config.showTicker && effectiveLayout !== 'tv-only')) && (
               <CommercialTicker
                 messages={config.tickerMessages}
@@ -878,6 +907,18 @@ export default function App() {
                 textSize={config.tickerSize}
                 showClock={config.tickerShowClock !== false}
                 use24h={config.clock24h}
+                interludeEnabled={
+                  config.tickerInterludeEnabled !== false &&
+                  (config.tickerInterludeScope !== 'tv-only' || effectiveLayout === 'tv-only')
+                }
+                interludeDesign={config.tickerInterludeDesign || 'broadcast-riser'}
+                interludeIntervalSec={config.tickerInterludeIntervalSec || 30}
+                interludeDurationSec={config.tickerInterludeDurationSec || 10}
+                interludeSource={config.tickerInterludeSource || 'both'}
+                promos={config.promos}
+                galleryItems={config.galleryItems}
+                manualTriggerNonce={interludeTriggerNonce}
+                onManualTriggerInterlude={triggerTickerInterlude}
               />
             )}
 
@@ -1039,6 +1080,7 @@ export default function App() {
           }))
         }
         onTriggerTakeover={triggerTakeover}
+        onTriggerInterlude={triggerTickerInterlude}
         onSyncRemoteNow={syncRemoteNow}
         syncStatus={syncStatus}
         onLoadFromDb={handleLoadFromDb}

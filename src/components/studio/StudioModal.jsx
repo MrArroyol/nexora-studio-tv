@@ -12,6 +12,7 @@ import {
   Link2,
   Megaphone,
   Package,
+  Play,
   RotateCcw,
   Sparkles,
   Tv,
@@ -27,8 +28,10 @@ import {
   STREAM_FPS_OPTIONS,
   STREAM_QUALITY_OPTIONS,
   TICKER_FONT_OPTIONS,
+  TICKER_INTERLUDE_DESIGNS,
   WALLPAPER_PRESETS,
 } from '../../data/defaults';
+import { TickerDesignActionPreview } from '../TickerInterludeStage';
 import { deleteMediaFile, formatBytes, saveMediaFile } from '../../lib/mediaDb';
 import {
   collectReferencedMediaIds,
@@ -63,6 +66,7 @@ export default function StudioModal({
   onClose,
   onPlayChannel,
   onTriggerTakeover,
+  onTriggerInterlude,
   onSyncRemoteNow,
   syncStatus,
   onLoadFromDb,
@@ -393,25 +397,46 @@ export default function StudioModal({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                  <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={config.showTopBar}
-                      onChange={(e) => onChange({ ...config, showTopBar: e.target.checked })}
-                      className="h-4 w-4 accent-cyan-400"
-                    />
-                    <span>Mostrar barra superior Nexora (reloj, clima y accesos)</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={config.showTicker}
-                      onChange={(e) => onChange({ ...config, showTicker: e.target.checked })}
-                      className="h-4 w-4 accent-cyan-400"
-                    />
-                    <span>Mostrar cintillo comercial inferior</span>
-                  </label>
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                  <div className="flex flex-wrap gap-5">
+                    <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.showTopBar}
+                        onChange={(e) => onChange({ ...config, showTopBar: e.target.checked })}
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      <span>Mostrar barra superior Nexora (reloj, clima y accesos)</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.showTicker}
+                        onChange={(e) => onChange({ ...config, showTicker: e.target.checked })}
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      <span>Mostrar cintillo comercial inferior</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-emerald-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.showTickerInTvOnly !== false}
+                        onChange={(e) =>
+                          onChange({ ...config, showTickerInTvOnly: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-emerald-400"
+                      />
+                      <span>Mostrar cintillo también en “Solo TV”</span>
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('brand')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400/18 border border-cyan-400/40 px-3 py-1.5 text-[11px] font-bold text-cyan-200 hover:bg-cyan-400/28 transition"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>6 Diseños Creativos de Cintillo →</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -782,6 +807,242 @@ export default function StudioModal({
                         </button>
                       </div>
                     ))}
+                  </div>
+                </div>
+
+                {/* 6 Creative Ticker Designs + Randomized Miniature Interludes (Video/Gallery + Timer!) */}
+                <div className="rounded-2xl border border-cyan-400/35 bg-cyan-400/[0.06] p-4 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                        6 Diseños Creativos de Cintillo · Interludios en Miniatura (Solo TV y más)
+                      </p>
+                      <p className="text-[11px] text-slate-300/85 mt-0.5">
+                        Muestra aleatoriamente tus videos promocionales o imágenes de galería en miniatura desde el cintillo con temporizador e interludio programable.
+                      </p>
+                    </div>
+                    {onTriggerInterlude && (
+                      <button
+                        type="button"
+                        onClick={onTriggerInterlude}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-300 transition shrink-0"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        <span>Probar Interludio Ahora</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Master toggles */}
+                  <div className="flex flex-wrap items-center gap-4 rounded-xl bg-black/35 border border-white/10 px-3.5 py-2.5">
+                    <label className="inline-flex items-center gap-2 text-xs font-bold text-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.tickerInterludeEnabled !== false}
+                        onChange={(e) =>
+                          onChange({ ...config, tickerInterludeEnabled: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      <span>Activar interludios aleatorios en miniatura</span>
+                    </label>
+
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.showTickerInTvOnly !== false}
+                        onChange={(e) =>
+                          onChange({ ...config, showTickerInTvOnly: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-emerald-400"
+                      />
+                      <span>Mostrar cintillo en modo “Solo TV”</span>
+                    </label>
+                  </div>
+
+                  {/* Timer, Interlude Duration, Source & Scope Controls */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {/* Timer (Interval between interludes) */}
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-white">Temporizador (aparece cada)</span>
+                        <span className="font-mono font-bold text-cyan-300">
+                          {config.tickerInterludeIntervalSec || 30} seg
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={10}
+                        max={240}
+                        step={5}
+                        value={config.tickerInterludeIntervalSec || 30}
+                        onChange={(e) =>
+                          onChange({
+                            ...config,
+                            tickerInterludeIntervalSec: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-cyan-400"
+                      />
+                      <div className="flex gap-1.5">
+                        {[15, 30, 60, 120].map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() =>
+                              onChange({ ...config, tickerInterludeIntervalSec: sec })
+                            }
+                            className={`flex-1 rounded-lg py-1 text-[10px] font-bold transition ${
+                              (config.tickerInterludeIntervalSec || 30) === sec
+                                ? 'bg-cyan-400 text-slate-950'
+                                : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                            }`}
+                          >
+                            {sec >= 60 ? `${sec / 60} min` : `${sec}s`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Interlude Duration (How long it stays visible) */}
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-white">Duración del interludio</span>
+                        <span className="font-mono font-bold text-emerald-300">
+                          {config.tickerInterludeDurationSec || 10} seg
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={4}
+                        max={45}
+                        step={1}
+                        value={config.tickerInterludeDurationSec || 10}
+                        onChange={(e) =>
+                          onChange({
+                            ...config,
+                            tickerInterludeDurationSec: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-emerald-400"
+                      />
+                      <div className="flex gap-1.5">
+                        {[6, 10, 15, 25].map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() =>
+                              onChange({ ...config, tickerInterludeDurationSec: sec })
+                            }
+                            className={`flex-1 rounded-lg py-1 text-[10px] font-bold transition ${
+                              (config.tickerInterludeDurationSec || 10) === sec
+                                ? 'bg-emerald-400 text-slate-950'
+                                : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                            }`}
+                          >
+                            {sec}s
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Random Source & Scope Pickers */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                        Contenido aleatorio del interludio
+                      </p>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          { id: 'both', label: 'Todo' },
+                          { id: 'promos', label: 'Videos/Promos' },
+                          { id: 'gallery', label: 'Galería' },
+                        ].map((src) => (
+                          <button
+                            key={src.id}
+                            type="button"
+                            onClick={() =>
+                              onChange({ ...config, tickerInterludeSource: src.id })
+                            }
+                            className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                              (config.tickerInterludeSource || 'both') === src.id
+                                ? 'bg-cyan-400 text-slate-950'
+                                : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                            }`}
+                          >
+                            {src.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                        Dónde activar los interludios
+                      </p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {[
+                          { id: 'all', label: 'Todas las vistas con cintillo' },
+                          { id: 'tv-only', label: 'Solo en “Solo TV”' },
+                        ].map((sc) => (
+                          <button
+                            key={sc.id}
+                            type="button"
+                            onClick={() =>
+                              onChange({ ...config, tickerInterludeScope: sc.id })
+                            }
+                            className={`rounded-lg py-1.5 px-2 text-[11px] font-bold transition ${
+                              (config.tickerInterludeScope || 'all') === sc.id
+                                ? 'bg-emerald-400 text-slate-950'
+                                : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                            }`}
+                          >
+                            {sc.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 6 Creative Design Cards with LIVE Animated Action Preview! */}
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-200">
+                      Elige el Diseño Creativo (cada tarjeta muestra la acción real en vivo)
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {TICKER_INTERLUDE_DESIGNS.map((design, idx) => {
+                        const active =
+                          (config.tickerInterludeDesign || 'broadcast-riser') === design.id;
+                        return (
+                          <button
+                            key={design.id}
+                            type="button"
+                            onClick={() =>
+                              onChange({ ...config, tickerInterludeDesign: design.id })
+                            }
+                            className={`flex flex-col gap-2 rounded-2xl border p-3 text-left transition ${
+                              active
+                                ? 'border-cyan-400 bg-cyan-400/15 shadow-lg shadow-cyan-500/15'
+                                : 'border-white/10 bg-black/35 hover:bg-white/[0.08]'
+                            }`}
+                          >
+                            <TickerDesignActionPreview designId={design.id} active={active} />
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-xs font-extrabold text-white">
+                                {idx + 1}. {design.name}
+                              </span>
+                              <span className="rounded-full bg-cyan-400/20 border border-cyan-400/35 px-2 py-0.5 text-[9px] font-bold text-cyan-200 shrink-0">
+                                {design.actionTag}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-300/85 leading-snug">
+                              {design.desc}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               </div>

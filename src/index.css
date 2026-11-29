@@ -200,3 +200,143 @@ textarea:focus-visible,
 .gallery-anim-flip {
   animation: gallery-flip-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* 6 Creative Ticker Interlude Entrance Choreographies (GPU transform/opacity only -> smooth on Mi Box 3!) */
+@keyframes interlude-riser-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes interlude-spotlight-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scaleY(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+}
+
+@keyframes interlude-drawer-in {
+  from {
+    opacity: 0;
+    transform: translate3d(38px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes interlude-polaroid-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 34px, 0) scale(0.76) rotate(-7deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.03) rotate(-1.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(-2.5deg);
+  }
+}
+
+@keyframes interlude-ribbon-in {
+  from {
+    opacity: 0;
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes interlude-capsule-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.interlude-anim-riser {
+  animation: interlude-riser-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.interlude-anim-spotlight {
+  transform-origin: bottom left;
+  animation: interlude-spotlight-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.interlude-anim-drawer {
+  animation: interlude-drawer-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.interlude-anim-polaroid {
+  animation: interlude-polaroid-in 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.interlude-anim-ribbon {
+  animation: interlude-ribbon-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.interlude-anim-capsule {
+  animation: interlude-capsule-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Looping mini-action preview keyframes for Studio design picker cards */
+@keyframes preview-rise {
+  0%, 15% { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.9); }
+  28%, 78% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  92%, 100% { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.9); }
+}
+
+@keyframes preview-dock {
+  0%, 15% { opacity: 0; transform: scaleY(0.15); }
+  30%, 78% { opacity: 1; transform: scaleY(1); }
+  92%, 100% { opacity: 0; transform: scaleY(0.15); }
+}
+
+@keyframes preview-drawer {
+  0%, 15% { opacity: 0; transform: translate3d(26px, 0, 0); }
+  30%, 78% { opacity: 1; transform: translate3d(0, 0, 0); }
+  92%, 100% { opacity: 0; transform: translate3d(26px, 0, 0); }
+}
+
+@keyframes preview-polaroid {
+  0%, 15% { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.7) rotate(-8deg); }
+  32%, 78% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(-3deg); }
+  92%, 100% { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.7) rotate(-8deg); }
+}
+
+@keyframes preview-ribbon {
+  0%, 15% { opacity: 0; transform: translate3d(34px, 0, 0); }
+  30%, 78% { opacity: 1; transform: translate3d(0, 0, 0); }
+  92%, 100% { opacity: 0; transform: translate3d(34px, 0, 0); }
+}
+
+@keyframes preview-capsule {
+  0%, 15% { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.75); }
+  30%, 78% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  92%, 100% { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.75); }
+}
+
+.preview-anim-riser { animation: preview-rise 3.4s ease-in-out infinite; }
+.preview-anim-dock { transform-origin: bottom; animation: preview-dock 3.4s ease-in-out infinite; }
+.preview-anim-drawer { animation: preview-drawer 3.4s ease-in-out infinite; }
+.preview-anim-polaroid { animation: preview-polaroid 3.4s ease-in-out infinite; }
+.preview-anim-ribbon { animation: preview-ribbon 3.4s ease-in-out infinite; }
+.preview-anim-capsule { animation: preview-capsule 3.4s ease-in-out infinite; }

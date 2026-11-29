@@ -61,9 +61,9 @@ export const LAYOUT_OPTIONS = [
   },
   {
     id: 'tv-only',
-    name: 'Solo Entretenimiento',
+    name: 'Solo TV (+ Cintillo Creativo)',
     short: 'Solo TV',
-    desc: 'Canal o video a pantalla completa sin distracciones',
+    desc: 'TV a pantalla completa con cintillo inferior e interludios creativos en miniatura',
   },
   {
     id: 'promo-only',
@@ -103,6 +103,45 @@ export const TICKER_FONT_OPTIONS = [
   { id: 'mono', name: 'Digital / Mono', family: "'Consolas', 'Courier New', monospace" },
   { id: 'rounded', name: 'Redondeada Amigable', family: "'Trebuchet MS', 'Verdana', sans-serif" },
   { id: 'condensed', name: 'Noticiero Condensada', family: "'Arial Narrow', 'Segoe UI Semibold', sans-serif" },
+];
+
+export const TICKER_INTERLUDE_DESIGNS = [
+  {
+    id: 'broadcast-riser',
+    name: 'Emergente Noticiero',
+    actionTag: '↑ Sube del cintillo',
+    desc: 'Una tarjeta broadcast emerge suavemente desde el lado derecho del cintillo con cuenta regresiva y regresa hacia abajo.',
+  },
+  {
+    id: 'dock-spotlight',
+    name: 'Escenario del Logo',
+    actionTag: '↖ Brota sobre tu marca',
+    desc: 'La barra de tu marca a la izquierda se eleva en un escenario luminoso mostrando la miniatura sin tapar los avisos.',
+  },
+  {
+    id: 'cinema-drawer',
+    name: 'Cajón Cinemático',
+    actionTag: '↔ Expande el cintillo',
+    desc: 'El cintillo se transforma en una barra panorámica doble de cine y desliza la miniatura horizontal desde la derecha.',
+  },
+  {
+    id: 'polaroid-float',
+    name: 'Postal Creativa',
+    actionTag: '✦ Rebote artístico',
+    desc: 'Brota con rebote elástico como una postal moderna inclinada sobre el cintillo, ideal para galería PNG y clips.',
+  },
+  {
+    id: 'split-ribbon',
+    name: 'Cinta Deportiva TV',
+    actionTag: '← Entra del borde',
+    desc: 'Estilo transmisión en vivo: una cinta lateral con franja de acento barre desde el borde derecho sobre el cintillo.',
+  },
+  {
+    id: 'orbit-capsule',
+    name: 'Cápsula Neón Central',
+    actionTag: '◎ Florece al centro',
+    desc: 'Una cápsula panorámica luminosa se despliega desde el centro del cintillo con visor miniatura y titular destacado.',
+  },
 ];
 
 export const GALLERY_TRANSITIONS = [
@@ -380,11 +419,18 @@ export const DEFAULT_CONFIG = {
   pipCorner: 'bottom-right',
   showTopBar: true,
   showTicker: true,
+  showTickerInTvOnly: true,
   tickerSpeed: 34,
   tickerFont: 'sans', // 'sans' | 'display' | 'serif' | 'mono' | 'rounded' | 'condensed'
   tickerBold: true,
   tickerSize: 'md', // 'sm' | 'md' | 'lg'
   tickerShowClock: true,
+  tickerInterludeEnabled: true,
+  tickerInterludeDesign: 'broadcast-riser', // 6 creative designs
+  tickerInterludeIntervalSec: 30,
+  tickerInterludeDurationSec: 10,
+  tickerInterludeSource: 'both', // 'both' | 'promos' | 'gallery'
+  tickerInterludeScope: 'all', // 'all' | 'tv-only'
   tickerMessages: [
     '¡Bienvenidos! Conéctate gratis a nuestra red Wi-Fi_Clientes_5G',
     'Promoción del día: pregunta por nuestros combos especiales',
