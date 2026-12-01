@@ -24,7 +24,11 @@ import {
   getMediaObjectUrl,
   saveMediaFile,
 } from '../../lib/mediaDb';
-import { PROMO_QUALITY_OPTIONS } from '../../data/defaults';
+import {
+  PROMO_QUALITY_OPTIONS,
+  TRANSPARENT_IMAGE_ACCEPT,
+  USB_FOLDER_PRESETS,
+} from '../../data/defaults';
 import {
   deleteNativeMediaIfAny,
   downloadMediaToSystem,
@@ -33,6 +37,7 @@ import {
   isPromoSavedLocally,
   resolveLocalPromoSource,
 } from '../../lib/promoOptimizer';
+import UsbFolderImporter from './UsbFolderImporter';
 
 const CARD_GRADIENTS = [
   { name: 'Océano Nexora', css: 'linear-gradient(155deg, #0c2340 0%, #0b3a4a 48%, #071322 100%)' },
@@ -569,27 +574,58 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
         })}
       </div>
 
-      {/* Add Panel: Local Upload */}
+      {/* Add Panel: Local Upload + USB Specific Folder */}
       {mode === 'upload' && (
-        <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-cyan-400/40 bg-cyan-400/[0.05] p-6 text-center hover:bg-cyan-400/[0.09] transition">
-          <Upload className="h-8 w-8 text-cyan-300 mb-2" />
-          <p className="text-sm font-bold text-white">
-            {busy ? 'Guardando archivos en el dispositivo...' : 'Seleccionar videos MP4/WebM o flyers (JPG/PNG)'}
-          </p>
-          <p className="mt-1 text-xs text-slate-300/80 max-w-md">
-            Los archivos se almacenan directamente en la memoria interna del navegador/dispositivo (IndexedDB) para reproducirse sin internet y sin depender de una PC.
-          </p>
-          <span className="mt-3 rounded-full bg-cyan-400 px-4 py-1.5 text-xs font-bold text-slate-950">
-            Elegir archivos
-          </span>
-          <input
-            type="file"
-            accept="video/mp4,video/webm,video/quicktime,image/*"
-            multiple
-            onChange={handleUploadLocalFiles}
-            className="hidden"
+        <div className="space-y-3">
+          <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-cyan-400/40 bg-cyan-400/[0.05] p-6 text-center hover:bg-cyan-400/[0.09] transition">
+            <Upload className="h-8 w-8 text-cyan-300 mb-2" />
+            <p className="text-sm font-bold text-white">
+              {busy
+                ? 'Guardando archivos en el dispositivo...'
+                : 'Seleccionar videos MP4/WebM o imágenes SIN FONDO (PNG · WebP · SVG · JPG)'}
+            </p>
+            <p className="mt-1 text-xs text-slate-300/80 max-w-md">
+              Los archivos se guardan directamente en la memoria local conservando transparencia intacta y sin depender de una PC.
+            </p>
+            <span className="mt-3 rounded-full bg-cyan-400 px-4 py-1.5 text-xs font-bold text-slate-950">
+              Elegir archivos
+            </span>
+            <input
+              type="file"
+              accept={`video/mp4,video/webm,video/quicktime,${TRANSPARENT_IMAGE_ACCEPT}`}
+              multiple
+              onChange={handleUploadLocalFiles}
+              className="hidden"
+            />
+          </label>
+
+          <UsbFolderImporter
+            defaultFolder={USB_FOLDER_PRESETS.promos}
+            filter="all"
+            storageKind="promo"
+            accentColor="cyan"
+            onImportedItems={(imported) => {
+              const created = imported.map((it) => ({
+                id: `promo_usb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                kind: it.isVideo ? 'video' : 'image',
+                title: it.title || (it.isVideo ? 'Video Promo USB' : 'Anuncio USB'),
+                badge: it.isVideo ? 'VIDEO PROMO' : 'ANUNCIO',
+                mediaId: it.mediaId || '',
+                localNativePath: it.localNativePath || '',
+                localSizeBytes: it.localSizeBytes || 0,
+                url: '',
+                fit: 'cover',
+                durationSec: 10,
+                enabled: true,
+              }));
+              onChange({ ...config, promos: [...created, ...config.promos] });
+              refreshStorage();
+              showMsg(
+                `Se importaron ${created.length} promocional(es) desde USB al almacenamiento permanente del sistema.`
+              );
+            }}
           />
-        </label>
+        </div>
       )}
 
       {/* Add Panel: URL / Google Drive */}

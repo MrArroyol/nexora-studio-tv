@@ -8,6 +8,7 @@ import {
   FolderSearch,
   HelpCircle,
   Image as ImageIcon,
+  Layers,
   LayoutGrid,
   Link2,
   Megaphone,
@@ -29,12 +30,16 @@ import {
   STREAM_QUALITY_OPTIONS,
   TICKER_FONT_OPTIONS,
   TICKER_INTERLUDE_DESIGNS,
+  TRANSPARENT_IMAGE_ACCEPT,
+  USB_FOLDER_PRESETS,
   WALLPAPER_PRESETS,
 } from '../../data/defaults';
 import { TickerDesignActionPreview } from '../TickerInterludeStage';
+import UsbFolderImporter from './UsbFolderImporter';
+import SideOverlayEditor from './SideOverlayEditor';
 import { deleteMediaFile, formatBytes, saveMediaFile } from '../../lib/mediaDb';
 import {
-  collectReferencedMediaIds,
+  countPortableThemeMedia,
   exportThemePackage,
   hasNativeTvBridge,
   importThemeFromNativePath,
@@ -51,6 +56,7 @@ const TABS = [
   { id: 'sources', label: 'Fuentes TV', icon: Tv },
   { id: 'promos', label: 'Promocionales', icon: Megaphone },
   { id: 'widgets', label: 'Widgets (Reloj y Galería)', icon: Clock },
+  { id: 'overlay', label: 'Capa Frontal (Sin Fondo)', icon: Layers },
   { id: 'brand', label: 'Negocio y Cintillo', icon: Sparkles },
   { id: 'audio', label: 'Audio y Mi Box', icon: Volume2 },
   { id: 'wallpapers', label: 'Fondos', icon: ImageIcon },
@@ -475,6 +481,11 @@ export default function StudioModal({
               />
             )}
 
+            {/* TAB: FRONTMOST LATERAL TRANSPARENT DESIGN LAYER */}
+            {openTab === 'overlay' && (
+              <SideOverlayEditor config={config} onChange={onChange} />
+            )}
+
             {/* TAB: BRAND & COMMERCIAL TICKER */}
             {openTab === 'brand' && (
               <div className="space-y-6">
@@ -556,24 +567,50 @@ export default function StudioModal({
                     <div className="flex flex-wrap gap-2">
                       <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300">
                         <Upload className="h-3.5 w-3.5" />
-                        <span>Subir Logo PNG transparente</span>
+                        <span>Subir Logo sin fondo (PNG/WebP/SVG)</span>
                         <input
                           type="file"
-                          accept="image/*"
+                          accept={TRANSPARENT_IMAGE_ACCEPT}
                           onChange={handleLogoUpload}
                           className="hidden"
                         />
                       </label>
-                      {(config.logoMediaId || config.logoUrl) && (
+                      {(config.logoMediaId || config.logoLocalNativePath || config.logoUrl) && (
                         <button
                           type="button"
-                          onClick={() => onChange({ ...config, logoMediaId: '', logoUrl: '' })}
+                          onClick={() =>
+                            onChange({
+                              ...config,
+                              logoMediaId: '',
+                              logoLocalNativePath: '',
+                              logoUrl: '',
+                            })
+                          }
                           className="rounded-xl bg-rose-500/20 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
                         >
                           Quitar logo
                         </button>
                       )}
                     </div>
+
+                    <UsbFolderImporter
+                      defaultFolder={USB_FOLDER_PRESETS.logo}
+                      filter="image"
+                      single
+                      storageKind="logo"
+                      accentColor="cyan"
+                      onImportedItems={(imported) => {
+                        const first = imported[0];
+                        if (!first) return;
+                        onChange({
+                          ...config,
+                          logoMediaId: first.mediaId || '',
+                          logoLocalNativePath: first.localNativePath || '',
+                          logoUrl: '',
+                        });
+                        flashNote('Logo transparente importado desde USB al sistema.');
+                      }}
+                    />
 
                     <input
                       type="url"
@@ -1366,7 +1403,7 @@ export default function StudioModal({
                           Paquete de Tema Completo (.nexora.json)
                         </p>
                         <p className="text-[11px] text-cyan-200/85">
-                          Incluye tus {collectReferencedMediaIds(config).length} archivo(s) subidos (logo, galería, fondo y videos) + toda tu configuración
+                          Incluye tus {countPortableThemeMedia(config)} archivo(s) locales/USB (logo, capa frontal sin fondo, galería, fondo y videos) + toda tu configuración
                         </p>
                       </div>
                     </div>

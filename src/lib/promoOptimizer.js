@@ -64,6 +64,87 @@ export function hasNativeMediaDownloader() {
   );
 }
 
+export function hasNativeUsbMediaBridge() {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.NexoraNative) &&
+    typeof window.NexoraNative.listUsbMedia === 'function' &&
+    typeof window.NexoraNative.importUsbFileToSystem === 'function'
+  );
+}
+
+/**
+ * Scans connected USB drives + internal storage for a specific subfolder
+ * (e.g. "NexoraTV/capa-frontal", "NexoraTV/galeria", "NexoraTV/promos", "NexoraTV/logo").
+ */
+export function scanUsbMediaFolder(subfolder = 'NexoraTV/capa-frontal', filter = 'image') {
+  if (!hasNativeUsbMediaBridge()) {
+    return { ok: false, files: [], scannedRoots: [], subfolder };
+  }
+  try {
+    const raw = window.NexoraNative.listUsbMedia(subfolder || '', filter || 'all');
+    const parsed = JSON.parse(raw || '{}');
+    const files = Array.isArray(parsed.files) ? parsed.files : [];
+    // Sort exact-folder matches & USB sources first
+    files.sort((a, b) => {
+      if (Boolean(a.matchedExact) !== Boolean(b.matchedExact)) return a.matchedExact ? -1 : 1;
+      const aUsb = String(a.source || '').startsWith('USB');
+      const bUsb = String(b.source || '').startsWith('USB');
+      if (aUsb !== bUsb) return aUsb ? -1 : 1;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+    return {
+      ok: Boolean(parsed.ok),
+      files,
+      scannedRoots: Array.isArray(parsed.scannedRoots) ? parsed.scannedRoots : [],
+      subfolder: parsed.subfolder || subfolder,
+    };
+  } catch (err) {
+    return { ok: false, files: [], scannedRoots: [], error: err?.message || 'Error leyendo USB' };
+  }
+}
+
+/**
+ * Copies a selected USB/internal file permanently into the Android TV app's internal storage
+ * preserving exact PNG/WebP/SVG transparency so you can safely unplug the USB drive afterward!
+ */
+export function importUsbMediaToSystem(sourcePath) {
+  if (!hasNativeUsbMediaBridge()) {
+    return { ok: false, error: 'Lector USB nativo solo disponible en el APK de Android TV.' };
+  }
+  try {
+    const raw = window.NexoraNative.importUsbFileToSystem(sourcePath);
+    const parsed = JSON.parse(raw || '{}');
+    if (parsed?.ok && parsed.path) {
+      return {
+        ...parsed,
+        localNativePath: parsed.path,
+        localUrl: toCapacitorLocalUrl(parsed.path),
+      };
+    }
+    return { ok: false, error: parsed?.error || 'No se pudo copiar el archivo desde la USB.' };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Error importando archivo desde USB.' };
+  }
+}
+
+export function readNativeMediaDataUrl(localNativePath) {
+  if (
+    !localNativePath ||
+    typeof window === 'undefined' ||
+    !window.NexoraNative ||
+    typeof window.NexoraNative.readLocalMediaDataUrl !== 'function'
+  ) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(window.NexoraNative.readLocalMediaDataUrl(localNativePath));
+    return parsed?.ok && parsed.dataUrl ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function isPromoSavedLocally(promo) {
   if (!promo || promo.kind === 'card') return true;
   if (promo.mediaId) return true;

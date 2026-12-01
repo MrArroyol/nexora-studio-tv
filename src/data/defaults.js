@@ -151,6 +151,17 @@ export const GALLERY_TRANSITIONS = [
   { id: 'flip', name: 'Giro 3D (Flip)' },
 ];
 
+export const USB_FOLDER_PRESETS = {
+  sideOverlay: 'NexoraTV/capa-frontal',
+  gallery: 'NexoraTV/galeria',
+  promos: 'NexoraTV/promos',
+  logo: 'NexoraTV/logo',
+  themes: 'NexoraTV/temas',
+};
+
+export const TRANSPARENT_IMAGE_ACCEPT =
+  'image/png,image/webp,image/svg+xml,image/gif,image/jpeg,.png,.webp,.svg,.gif,.jpg,.jpeg';
+
 export const STREAM_QUALITY_OPTIONS = [
   { id: '480p', label: '480p · 30fps (Mi Box)', short: '480p', maxHeight: 480, ytWidth: 854, desc: 'Garantiza 30 FPS en YouTube y TV sin saltos de audio' },
   { id: '360p', label: '360p · 30fps Eco', short: '360p', maxHeight: 360, ytWidth: 640, desc: 'Mínimo consumo de Wi-Fi y CPU en señales inestables' },
@@ -454,6 +465,20 @@ export const DEFAULT_CONFIG = {
   galleryWidgetDurationSec: 6,
   galleryWidgetTransition: 'fade', // 'fade' | 'slide' | 'zoom' | 'flip'
   galleryWidgetTransparentBg: true,
+
+  // Frontmost Lateral Transparent Design Layer (covers Left or Right side with large background-free PNG/WebP/SVG designs)
+  sideOverlayEnabled: false,
+  sideOverlaySide: 'left', // 'left' | 'right'
+  sideOverlayWidthPct: 34, // 18 - 60 % of screen width
+  sideOverlayFullHeight: true, // true = edge-to-edge full height, false = between top bar & ticker
+  sideOverlayOpacity: 95, // 20 - 100 %
+  sideOverlayFit: 'contain', // 'contain' | 'cover'
+  sideOverlayAlign: 'center', // 'top' | 'center' | 'bottom'
+  sideOverlayMode: 'carousel', // 'carousel' | 'collage'
+  sideOverlayDurationSec: 8,
+  sideOverlayTransition: 'fade', // 'fade' | 'slide' | 'zoom' | 'flip'
+  sideOverlayUsbFolder: 'NexoraTV/capa-frontal',
+  sideOverlayItems: [],
   galleryItems: [
     {
       id: 'gal_demo_1',
@@ -574,6 +599,9 @@ export function loadConfig() {
       galleryItems: Array.isArray(parsed.galleryItems)
         ? parsed.galleryItems
         : structuredClone(DEFAULT_CONFIG.galleryItems),
+      sideOverlayItems: Array.isArray(parsed.sideOverlayItems)
+        ? parsed.sideOverlayItems
+        : structuredClone(DEFAULT_CONFIG.sideOverlayItems),
       tickerMessages: Array.isArray(parsed.tickerMessages)
         ? parsed.tickerMessages
         : structuredClone(DEFAULT_CONFIG.tickerMessages),

@@ -104,6 +104,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -274,6 +275,8 @@ public class MainActivity extends BridgeActivity {
 
             dirs.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
             dirs.add(Environment.getExternalStorageDirectory());
+            dirs.add(new File(Environment.getExternalStorageDirectory(), "NexoraTV"));
+            dirs.add(new File(Environment.getExternalStorageDirectory(), "NexoraTV/temas"));
             dirs.add(new File("/sdcard/Download"));
 
             // Also scan mounted USB drives under /storage/
@@ -282,6 +285,8 @@ public class MainActivity extends BridgeActivity {
             if (volumes != null) {
                 for (File vol : volumes) {
                     if (vol.isDirectory() && !"self".equals(vol.getName())) {
+                        dirs.add(new File(vol, "NexoraTV/temas"));
+                        dirs.add(new File(vol, "NexoraTV"));
                         dirs.add(vol);
                         dirs.add(new File(vol, "Download"));
                         dirs.add(new File(vol, "Downloads"));
@@ -331,24 +336,40 @@ public class MainActivity extends BridgeActivity {
         private String guessExt(String urlStr, String contentType) {
             String ct = contentType != null ? contentType.toLowerCase() : "";
             if (ct.contains("webm")) return ".webm";
+            if (ct.contains("svg")) return ".svg";
+            if (ct.contains("gif")) return ".gif";
             if (ct.contains("png")) return ".png";
             if (ct.contains("jpeg") || ct.contains("jpg")) return ".jpg";
             if (ct.contains("webp")) return ".webp";
             if (ct.contains("mp4") || ct.contains("quicktime")) return ".mp4";
             String lower = urlStr != null ? urlStr.toLowerCase() : "";
             if (lower.contains(".webm")) return ".webm";
+            if (lower.contains(".svg")) return ".svg";
+            if (lower.contains(".gif")) return ".gif";
             if (lower.contains(".png")) return ".png";
             if (lower.contains(".jpg") || lower.contains(".jpeg")) return ".jpg";
             if (lower.contains(".webp")) return ".webp";
             return ".mp4";
         }
 
+        private String guessMimeFromExt(String ext) {
+            String e = ext != null ? ext.toLowerCase() : "";
+            if (e.equals(".png")) return "image/png";
+            if (e.equals(".webp")) return "image/webp";
+            if (e.equals(".svg")) return "image/svg+xml";
+            if (e.equals(".gif")) return "image/gif";
+            if (e.equals(".jpg") || e.equals(".jpeg")) return "image/jpeg";
+            if (e.equals(".webm")) return "video/webm";
+            if (e.equals(".mov")) return "video/quicktime";
+            return "video/mp4";
+        }
+
         private File findExistingDownloadedFile(String hash) {
             File dir = getPermanentMediaDir();
-            String[] exts = new String[] { ".mp4", ".webm", ".jpg", ".png", ".webp" };
+            String[] exts = new String[] { ".mp4", ".webm", ".png", ".webp", ".svg", ".gif", ".jpg" };
             for (String ext : exts) {
                 File f = new File(dir, hash + ext);
-                if (f.exists() && f.length() > 1024) return f;
+                if (f.exists() && f.length() > 64) return f;
             }
             return null;
         }
@@ -464,7 +485,7 @@ public class MainActivity extends BridgeActivity {
                                 in.close();
                                 conn.disconnect();
 
-                                if (total < 1024) {
+                                if (total < 64) {
                                     tmp.delete();
                                     throw new Exception("Archivo descargado vacío o inválido.");
                                 }
@@ -523,10 +544,233 @@ public class MainActivity extends BridgeActivity {
             try {
                 if (filePath == null || filePath.isEmpty()) return false;
                 File f = new File(filePath);
-                return f.exists() && f.isFile() && f.length() > 1024;
+                return f.exists() && f.isFile() && f.length() > 64;
             } catch (Exception e) {
                 return false;
             }
+        }
+
+        /**
+         * Scans mounted USB drives + internal storage for a specific subfolder
+         * (e.g. "NexoraTV/capa-frontal", "NexoraTV/galeria", "NexoraTV/promos", "NexoraTV/logo")
+         * and returns matching transparent images (PNG/WebP/SVG/GIF) and/or videos!
+         */
+        @JavascriptInterface
+        public String listUsbMedia(String customSubfolder, String mediaFilter) {
+            JSONObject result = new JSONObject();
+            JSONArray filesArr = new JSONArray();
+            JSONArray rootsArr = new JSONArray();
+            Set<String> seen = new HashSet<>();
+
+            String cleanSub = customSubfolder != null ? customSubfolder.trim() : "";
+            while (cleanSub.startsWith("/")) cleanSub = cleanSub.substring(1);
+            while (cleanSub.endsWith("/")) cleanSub = cleanSub.substring(0, cleanSub.length() - 1);
+            String filter = mediaFilter != null ? mediaFilter.toLowerCase() : "all";
+
+            List<File> scanDirs = new ArrayList<>();
+            List<String> scanSources = new ArrayList<>();
+            List<Boolean> scanExact = new ArrayList<>();
+
+            // 1. Mounted USB drives under /storage/ (priority!)
+            File storageRoot = new File("/storage");
+            File[] volumes = storageRoot.listFiles();
+            if (volumes != null) {
+                for (File vol : volumes) {
+                    String vName = vol.getName();
+                    if (!vol.isDirectory() || "self".equals(vName) || "emulated".equals(vName)) continue;
+                    rootsArr.put("USB:" + vol.getAbsolutePath());
+                    if (!cleanSub.isEmpty()) {
+                        scanDirs.add(new File(vol, cleanSub));
+                        scanSources.add("USB (" + vName + ")");
+                        scanExact.add(true);
+                    }
+                    scanDirs.add(new File(vol, "NexoraTV"));
+                    scanSources.add("USB (" + vName + ")");
+                    scanExact.add(cleanSub.isEmpty());
+                    scanDirs.add(vol);
+                    scanSources.add("USB (" + vName + ")");
+                    scanExact.add(false);
+                }
+            }
+
+            // 2. Internal storage (/sdcard/) specific folder + Download
+            File internal = Environment.getExternalStorageDirectory();
+            if (internal != null && internal.exists()) {
+                rootsArr.put("Interno:" + internal.getAbsolutePath());
+                if (!cleanSub.isEmpty()) {
+                    scanDirs.add(new File(internal, cleanSub));
+                    scanSources.add("Memoria Interna");
+                    scanExact.add(true);
+                }
+                scanDirs.add(new File(internal, "NexoraTV"));
+                scanSources.add("Memoria Interna");
+                scanExact.add(false);
+                scanDirs.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+                scanSources.add("Descargas");
+                scanExact.add(false);
+            }
+
+            for (int i = 0; i < scanDirs.size(); i++) {
+                File dir = scanDirs.get(i);
+                if (dir == null || !dir.exists() || !dir.isDirectory()) continue;
+                File[] list = dir.listFiles();
+                if (list == null) continue;
+                for (File f : list) {
+                    if (!f.isFile() || f.length() < 64) continue;
+                    String name = f.getName();
+                    if (name.startsWith(".")) continue;
+                    String lower = name.toLowerCase();
+                    int dot = lower.lastIndexOf('.');
+                    String ext = dot >= 0 ? lower.substring(dot) : "";
+
+                    boolean isAlpha = ext.equals(".png") || ext.equals(".webp") || ext.equals(".svg") || ext.equals(".gif");
+                    boolean isImg = isAlpha || ext.equals(".jpg") || ext.equals(".jpeg");
+                    boolean isVid = ext.equals(".mp4") || ext.equals(".webm") || ext.equals(".mov") || ext.equals(".m4v");
+
+                    if ("image".equals(filter) && !isImg) continue;
+                    if ("transparent".equals(filter) && !isImg) continue;
+                    if ("video".equals(filter) && !isVid) continue;
+                    if (!isImg && !isVid) continue;
+
+                    String abs = f.getAbsolutePath();
+                    if (seen.contains(abs)) continue;
+                    seen.add(abs);
+
+                    try {
+                        JSONObject item = new JSONObject();
+                        item.put("name", name);
+                        item.put("path", abs);
+                        item.put("folder", dir.getName());
+                        item.put("source", scanSources.get(i));
+                        item.put("size", f.length());
+                        item.put("ext", ext);
+                        item.put("isAlpha", isAlpha);
+                        item.put("isVideo", isVid);
+                        item.put("matchedExact", scanExact.get(i));
+                        filesArr.put(item);
+                    } catch (Exception ignored) {}
+                }
+            }
+
+            try {
+                result.put("ok", true);
+                result.put("subfolder", cleanSub);
+                result.put("scannedRoots", rootsArr);
+                result.put("files", filesArr);
+            } catch (Exception ignored) {}
+            return result.toString();
+        }
+
+        /**
+         * Copies a file from USB / internal folder permanently into getFilesDir()/nexora_media/
+         * preserving exact lossless binary bytes (100% transparent PNG/WebP/SVG/GIF alpha channel).
+         * User can safely unplug the USB drive afterward!
+         */
+        @JavascriptInterface
+        public String importUsbFileToSystem(String sourcePath) {
+            JSONObject out = new JSONObject();
+            try {
+                if (sourcePath == null || (!sourcePath.startsWith("/storage/") && !sourcePath.startsWith("/sdcard/") && !sourcePath.startsWith("/mnt/"))) {
+                    throw new Exception("Ruta de archivo no permitida.");
+                }
+                File src = new File(sourcePath).getCanonicalFile();
+                if (!src.exists() || !src.isFile() || src.length() < 64) {
+                    throw new Exception("El archivo ya no está disponible (¿se desconectó la USB?).");
+                }
+                long maxBytes = 250L * 1024L * 1024L;
+                if (src.length() > maxBytes) {
+                    throw new Exception("El archivo supera 250 MB.");
+                }
+
+                String name = src.getName();
+                String lower = name.toLowerCase();
+                int dot = lower.lastIndexOf('.');
+                String ext = dot >= 0 ? lower.substring(dot) : ".png";
+                String hash = computeSha1(src.getAbsolutePath() + "_" + src.length() + "_" + src.lastModified());
+
+                File dir = getPermanentMediaDir();
+                File target = new File(dir, hash + ext);
+                File tmp = new File(dir, hash + ext + ".tmp");
+
+                if (!target.exists() || target.length() != src.length()) {
+                    FileInputStream fis = new FileInputStream(src);
+                    FileOutputStream fos = new FileOutputStream(tmp);
+                    byte[] buf = new byte[32768];
+                    int read;
+                    while ((read = fis.read(buf)) != -1) {
+                        fos.write(buf, 0, read);
+                    }
+                    fos.flush();
+                    fos.close();
+                    fis.close();
+                    if (target.exists()) target.delete();
+                    tmp.renameTo(target);
+                }
+
+                boolean isVid = ext.equals(".mp4") || ext.equals(".webm") || ext.equals(".mov") || ext.equals(".m4v");
+                boolean isAlpha = ext.equals(".png") || ext.equals(".webp") || ext.equals(".svg") || ext.equals(".gif");
+
+                out.put("ok", true);
+                out.put("path", target.getAbsolutePath());
+                out.put("name", name);
+                out.put("size", target.length());
+                out.put("mime", guessMimeFromExt(ext));
+                out.put("isVideo", isVid);
+                out.put("isAlpha", isAlpha);
+            } catch (Exception e) {
+                try {
+                    out.put("ok", false);
+                    out.put("error", e.getMessage() != null ? e.getMessage() : "Error copiando desde USB");
+                } catch (Exception ignored) {}
+            }
+            return out.toString();
+        }
+
+        /**
+         * Reads a permanent local media file as a data URL so USB-imported files
+         * can be bundled into portable .nexora.json themes!
+         */
+        @JavascriptInterface
+        public String readLocalMediaDataUrl(String filePath) {
+            JSONObject out = new JSONObject();
+            try {
+                if (filePath == null || filePath.isEmpty()) {
+                    throw new Exception("Ruta vacía.");
+                }
+                File allowedDir = getPermanentMediaDir().getCanonicalFile();
+                File target = new File(filePath).getCanonicalFile();
+                if (!target.getPath().startsWith(allowedDir.getPath()) || !target.exists()) {
+                    throw new Exception("Archivo local no encontrado.");
+                }
+                long maxBundleBytes = 18L * 1024L * 1024L;
+                if (target.length() > maxBundleBytes) {
+                    throw new Exception("Archivo supera 18 MB para incrustar en tema JSON.");
+                }
+                FileInputStream fis = new FileInputStream(target);
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buf = new byte[32768];
+                int read;
+                while ((read = fis.read(buf)) != -1) {
+                    baos.write(buf, 0, read);
+                }
+                fis.close();
+                String lower = target.getName().toLowerCase();
+                int dot = lower.lastIndexOf('.');
+                String ext = dot >= 0 ? lower.substring(dot) : ".png";
+                String mime = guessMimeFromExt(ext);
+                String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                out.put("ok", true);
+                out.put("name", target.getName());
+                out.put("mime", mime);
+                out.put("size", target.length());
+                out.put("dataUrl", "data:" + mime + ";base64," + b64);
+            } catch (Exception e) {
+                try {
+                    out.put("ok", false);
+                    out.put("error", e.getMessage() != null ? e.getMessage() : "Error leyendo media local");
+                } catch (Exception ignored) {}
+            }
+            return out.toString();
         }
 
         @JavascriptInterface

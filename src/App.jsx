@@ -30,6 +30,7 @@ import CommercialTicker from './components/CommercialTicker';
 import NexoraHome from './components/NexoraHome';
 import ClockWidget from './components/ClockWidget';
 import GalleryWidget from './components/GalleryWidget';
+import SideOverlayLayer from './components/SideOverlayLayer';
 import ControlCenterOverlay from './components/ControlCenterOverlay';
 import StudioModal from './components/studio/StudioModal';
 
@@ -453,6 +454,31 @@ export default function App() {
         };
       });
       return changed ? { ...prev, galleryItems: nextItems } : prev;
+    });
+  }, []);
+
+  // Persist locally-downloaded SideOverlayLayer design images permanently into config
+  const handleSideOverlayItemSavedLocal = useCallback((itemId, localMeta) => {
+    if (!itemId || (!localMeta?.mediaId && !localMeta?.localNativePath)) return;
+    setConfig((prev) => {
+      let changed = false;
+      const nextItems = (prev.sideOverlayItems || []).map((item) => {
+        if (item.id !== itemId) return item;
+        if (
+          (localMeta.mediaId && item.mediaId === localMeta.mediaId) ||
+          (localMeta.localNativePath && item.localNativePath === localMeta.localNativePath)
+        ) {
+          return item;
+        }
+        changed = true;
+        return {
+          ...item,
+          mediaId: localMeta.mediaId || item.mediaId || '',
+          localNativePath: localMeta.localNativePath || item.localNativePath || '',
+          localSizeBytes: localMeta.localSizeBytes || item.localSizeBytes || 0,
+        };
+      });
+      return changed ? { ...prev, sideOverlayItems: nextItems } : prev;
     });
   }, []);
 
@@ -942,6 +968,21 @@ export default function App() {
               transition={config.galleryWidgetTransition}
               transparentBg={config.galleryWidgetTransparentBg !== false}
               onGalleryItemSavedLocal={handleGalleryItemSavedLocal}
+            />
+            {/* Frontmost Lateral Transparent Design Layer (z-[35], above video/promos/ticker) */}
+            <SideOverlayLayer
+              enabled={Boolean(config.sideOverlayEnabled)}
+              items={config.sideOverlayItems}
+              side={config.sideOverlaySide || 'left'}
+              widthPct={config.sideOverlayWidthPct || 34}
+              fullHeight={config.sideOverlayFullHeight !== false}
+              opacity={config.sideOverlayOpacity ?? 95}
+              fit={config.sideOverlayFit || 'contain'}
+              align={config.sideOverlayAlign || 'center'}
+              mode={config.sideOverlayMode || 'carousel'}
+              durationSec={config.sideOverlayDurationSec || 8}
+              transition={config.sideOverlayTransition || 'fade'}
+              onItemSavedLocal={handleSideOverlayItemSavedLocal}
             />
           </div>
         )}

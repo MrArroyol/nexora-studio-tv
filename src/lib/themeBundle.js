@@ -13,7 +13,7 @@
 
 import { DEFAULT_CONFIG } from '../data/defaults';
 import { getMediaRecord, saveMediaFile } from './mediaDb';
-import { downloadMediaToSystem } from './promoOptimizer';
+import { downloadMediaToSystem, readNativeMediaDataUrl } from './promoOptimizer';
 
 export const THEME_FORMAT = 'nexora-theme-pack';
 
@@ -107,8 +107,26 @@ export function collectReferencedMediaIds(config) {
   for (const g of config.galleryItems || []) {
     if (g?.mediaId) ids.add(g.mediaId);
   }
+  for (const s of config.sideOverlayItems || []) {
+    if (s?.mediaId) ids.add(s.mediaId);
+  }
 
   return Array.from(ids);
+}
+
+export function countPortableThemeMedia(config) {
+  const seen = new Set(collectReferencedMediaIds(config));
+  if (config?.logoLocalNativePath) seen.add(config.logoLocalNativePath);
+  for (const p of config?.promos || []) {
+    if (p?.localNativePath) seen.add(p.localNativePath);
+  }
+  for (const g of config?.galleryItems || []) {
+    if (g?.localNativePath) seen.add(g.localNativePath);
+  }
+  for (const s of config?.sideOverlayItems || []) {
+    if (s?.localNativePath) seen.add(s.localNativePath);
+  }
+  return seen.size;
 }
 
 /**
@@ -147,15 +165,65 @@ export async function exportThemePackage(config, onProgress) {
       .replace(/^-|-$/g, '') || 'nexora-tema';
 
   const portableConfig = structuredClone(config);
+
+  // Helper: if an item was imported from USB into Android native storage (`localNativePath`)
+  // and has no external `url`, bundle its binary bytes into `mediaMap` so it travels inside the theme!
+  const bundleNativeItemIfNeeded = (item, kindLabel) => {
+    if (!item || item.mediaId || !item.localNativePath || item.url) return item;
+    const nativeData = readNativeMediaDataUrl(item.localNativePath);
+    if (!nativeData?.dataUrl) return item;
+    const syntheticId = `usb_${kindLabel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    mediaMap[syntheticId] = {
+      name: nativeData.name || `${syntheticId}.png`,
+      mime: nativeData.mime || 'image/png',
+      kind: kindLabel,
+      size: nativeData.size || 0,
+      dataUrl: nativeData.dataUrl,
+    };
+    bundledCount += 1;
+    totalBytes += mediaMap[syntheticId].size;
+    return { ...item, mediaId: syntheticId };
+  };
+
+  if (portableConfig.logoLocalNativePath && !portableConfig.logoMediaId && !portableConfig.logoUrl) {
+    const logoNative = readNativeMediaDataUrl(portableConfig.logoLocalNativePath);
+    if (logoNative?.dataUrl) {
+      const id = `usb_logo_${Date.now()}`;
+      mediaMap[id] = {
+        name: logoNative.name || 'logo.png',
+        mime: logoNative.mime || 'image/png',
+        kind: 'logo',
+        size: logoNative.size || 0,
+        dataUrl: logoNative.dataUrl,
+      };
+      portableConfig.logoMediaId = id;
+      bundledCount += 1;
+      totalBytes += mediaMap[id].size;
+    }
+  }
+
   delete portableConfig.logoLocalNativePath;
   delete portableConfig.customWallpaperLocalNativePath;
   if (Array.isArray(portableConfig.promos)) {
-    portableConfig.promos = portableConfig.promos.map(({ localNativePath, ...rest }) => rest);
+    portableConfig.promos = portableConfig.promos.map((p) => {
+      const bundled = bundleNativeItemIfNeeded(p, 'promo');
+      const { localNativePath, ...rest } = bundled;
+      return rest;
+    });
   }
   if (Array.isArray(portableConfig.galleryItems)) {
-    portableConfig.galleryItems = portableConfig.galleryItems.map(
-      ({ localNativePath, ...rest }) => rest
-    );
+    portableConfig.galleryItems = portableConfig.galleryItems.map((g) => {
+      const bundled = bundleNativeItemIfNeeded(g, 'gallery');
+      const { localNativePath, ...rest } = bundled;
+      return rest;
+    });
+  }
+  if (Array.isArray(portableConfig.sideOverlayItems)) {
+    portableConfig.sideOverlayItems = portableConfig.sideOverlayItems.map((s) => {
+      const bundled = bundleNativeItemIfNeeded(s, 'side-overlay');
+      const { localNativePath, ...rest } = bundled;
+      return rest;
+    });
   }
 
   const bundle = {
@@ -256,6 +324,13 @@ export async function importThemeFromText(text, onProgress) {
           localNativePath: undefined,
         }))
       : structuredClone(DEFAULT_CONFIG.galleryItems),
+    sideOverlayItems: Array.isArray(rawConfig.sideOverlayItems)
+      ? rawConfig.sideOverlayItems.map((s) => ({
+          ...s,
+          mediaId: s.mediaId ? remapId(s.mediaId) : undefined,
+          localNativePath: undefined,
+        }))
+      : structuredClone(DEFAULT_CONFIG.sideOverlayItems),
   };
 
   // Pre-download ALL remote theme media permanently into system storage BEFORE playback starts
@@ -305,6 +380,26 @@ export async function importThemeFromText(text, onProgress) {
       gItem.mediaId = dl.mediaId || gItem.mediaId || '';
       gItem.localNativePath = dl.localNativePath || '';
       gItem.localSizeBytes = dl.size || 0;
+      restoredMediaCount += 1;
+    }
+  }
+
+  const remoteSideOverlay = (nextConfig.sideOverlayItems || []).filter(
+    (s) => s && isRemoteHttp(s.url) && !s.mediaId
+  );
+  for (let i = 0; i < remoteSideOverlay.length; i += 1) {
+    const sItem = remoteSideOverlay[i];
+    onProgress?.(
+      `Guardando diseño frontal ${i + 1} de ${remoteSideOverlay.length} en el sistema...`
+    );
+    const dl = await downloadMediaToSystem(sItem.url, {
+      title: sItem.title || `capa_frontal_${i + 1}`,
+      kind: 'side-overlay',
+    }).catch(() => ({ ok: false }));
+    if (dl?.ok) {
+      sItem.mediaId = dl.mediaId || sItem.mediaId || '';
+      sItem.localNativePath = dl.localNativePath || '';
+      sItem.localSizeBytes = dl.size || 0;
       restoredMediaCount += 1;
     }
   }

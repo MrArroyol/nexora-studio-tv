@@ -15,7 +15,12 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { CLOCK_WIDGET_STYLES, GALLERY_TRANSITIONS } from '../../data/defaults';
+import {
+  CLOCK_WIDGET_STYLES,
+  GALLERY_TRANSITIONS,
+  TRANSPARENT_IMAGE_ACCEPT,
+  USB_FOLDER_PRESETS,
+} from '../../data/defaults';
 import { deleteMediaFile, formatBytes, saveMediaFile } from '../../lib/mediaDb';
 import {
   deleteNativeMediaIfAny,
@@ -24,6 +29,7 @@ import {
 } from '../../lib/promoOptimizer';
 import { ClockDesignPreview } from '../ClockWidget';
 import { formatDateSpanish, useSelfTickingTime } from '../LiveClockText';
+import UsbFolderImporter from './UsbFolderImporter';
 
 const POSITIONS = [
   { id: 'top-left', label: 'Arriba Izq' },
@@ -562,10 +568,10 @@ export default function WidgetsEditor({ config, onChange }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="cursor-pointer flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-400/40 bg-emerald-400/[0.06] p-4 text-xs font-bold text-emerald-100 hover:bg-emerald-400/[0.12] transition">
             <Upload className="h-4 w-4 text-emerald-300" />
-            <span>{busy ? 'Guardando...' : 'Subir imágenes PNG / WebP / JPG (múltiples)'}</span>
+            <span>{busy ? 'Guardando...' : 'Subir imágenes SIN FONDO (PNG · WebP · SVG · GIF)'}</span>
             <input
               type="file"
-              accept="image/*"
+              accept={TRANSPARENT_IMAGE_ACCEPT}
               multiple
               onChange={handleUploadGalleryFiles}
               className="hidden"
@@ -609,6 +615,33 @@ export default function WidgetsEditor({ config, onChange }) {
             </label>
           </form>
         </div>
+
+        {/* USB Specific-Folder Importer for Gallery Transparent PNGs */}
+        <UsbFolderImporter
+          defaultFolder={USB_FOLDER_PRESETS.gallery}
+          filter="image"
+          storageKind="gallery"
+          accentColor="emerald"
+          onImportedItems={(imported) => {
+            const created = imported.map((it) => ({
+              id: `gal_usb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              title: it.title || 'Imagen galería',
+              mediaId: it.mediaId || '',
+              localNativePath: it.localNativePath || '',
+              localSizeBytes: it.localSizeBytes || 0,
+              url: '',
+              enabled: true,
+            }));
+            onChange({
+              ...config,
+              galleryWidgetEnabled: true,
+              galleryItems: [...created, ...(config.galleryItems || [])],
+            });
+            showMsg(
+              `Se importaron ${created.length} imagen(es) de galería desde USB al almacenamiento permanente.`
+            );
+          }}
+        />
 
         {/* Gallery Items List */}
         <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">

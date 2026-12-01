@@ -5,6 +5,7 @@ import {
   HelpCircle,
   Home,
   Image,
+  Layers,
   LayoutGrid,
   Megaphone,
   SlidersHorizontal,
@@ -53,6 +54,13 @@ export default function ControlCenterOverlay({
       sub: '6 relojes · Galería PNG',
       icon: Clock,
       action: () => onOpenStudioTab('widgets'),
+    },
+    {
+      id: 'overlay',
+      label: 'Capa Frontal PNG',
+      sub: 'Izq / Der sin fondo · USB',
+      icon: Layers,
+      action: () => onOpenStudioTab('overlay'),
     },
     {
       id: 'brand',
