@@ -9,8 +9,10 @@ import {
  *
  * Covers the Left or Right space of the screen (18% - 60% width, full-height or inside bars)
  * specifically designed for large background-free PNG / WebP / SVG / GIF compositions:
- * - `carousel`: rotates through multiple transparent designs smoothly with 0 Wi-Fi traffic.
- * - `collage`: stacks up to 4 transparent images simultaneously to compose a full graphic layout!
+ * - `carousel`: rotates 1 large transparent design at a time smoothly (0 Wi-Fi).
+ * - `collage` (Modo Mosaico): stacks 2–4 transparent PNGs simultaneously AND cycles every
+ *   image deterministically through EVERY mosaic position (`cascade`, `swap`, `spotlight`, or `static`)
+ *   so every image is guaranteed to visit every single slot!
  */
 export default React.memo(function SideOverlayLayer({
   enabled = false,
@@ -22,6 +24,8 @@ export default React.memo(function SideOverlayLayer({
   fit = 'contain',
   align = 'center',
   mode = 'carousel',
+  mosaicSlots = 3,
+  mosaicMotion = 'cascade',
   durationSec = 8,
   transition = 'fade',
   onItemSavedLocal,
@@ -32,6 +36,7 @@ export default React.memo(function SideOverlayLayer({
   );
 
   const [index, setIndex] = useState(0);
+  const [mosaicStep, setMosaicStep] = useState(0);
   const [urlMap, setUrlMap] = useState({});
   const onSavedRef = useRef(onItemSavedLocal);
   onSavedRef.current = onItemSavedLocal;
@@ -48,6 +53,24 @@ export default React.memo(function SideOverlayLayer({
     }, ms);
     return () => clearInterval(timer);
   }, [enabled, mode, activeItems.length, durationSec]);
+
+  // Auto-interleave / rotate positions in Mosaic (Collage) mode!
+  // Guaranteed cyclic shift: every image visits every position (0..slotCount-1) in order.
+  useEffect(() => {
+    if (
+      !enabled ||
+      mode !== 'collage' ||
+      mosaicMotion === 'static' ||
+      activeItems.length <= 1
+    ) {
+      return undefined;
+    }
+    const ms = Math.max(3, Number(durationSec) || 8) * 1000;
+    const timer = setInterval(() => {
+      setMosaicStep((prev) => prev + 1);
+    }, ms);
+    return () => clearInterval(timer);
+  }, [enabled, mode, mosaicMotion, activeItems.length, durationSec]);
 
   // Hydrate ALL active items ONCE to permanent local URLs (0 Wi-Fi during playback!)
   useEffect(() => {
@@ -120,36 +143,82 @@ export default React.memo(function SideOverlayLayer({
           ? 'gallery-anim-flip'
           : 'gallery-anim-fade';
 
-  // COLLAGE MODE: stack up to 4 transparent PNGs simultaneously to form a rich vertical graphic design!
+  // MOSAIC / COLLAGE MODE with guaranteed carousel position swapping!
   if (mode === 'collage') {
-    const visibleItems = activeItems.slice(0, 4).filter((it) => Boolean(urlMap[it.id]));
-    if (visibleItems.length === 0) return null;
+    const readyItems = activeItems.filter((it) => Boolean(urlMap[it.id]));
+    if (readyItems.length === 0) return null;
+
+    const total = readyItems.length;
+    const requestedSlots = Math.min(4, Math.max(2, Number(mosaicSlots) || 3));
+    const slotCount = Math.min(total, requestedSlots);
+    const heroSlotIdx = slotCount >= 3 ? 1 : 0;
+
+    // Deterministic cyclic shift guarantees EVERY item visits EVERY slot position 0..slotCount-1!
+    const arrangedSlots = [];
+    for (let s = 0; s < slotCount; s += 1) {
+      const idx =
+        mosaicMotion === 'static' ? s % total : (mosaicStep + s) % total;
+      arrangedSlots.push({
+        slotIdx: s,
+        item: readyItems[idx],
+      });
+    }
 
     return (
       <div
         data-side-overlay="collage"
         data-side-overlay-side={side}
-        className={`pointer-events-none fixed z-[35] flex flex-col gap-2 px-3 bg-transparent ${sidePosClass} ${heightClass} ${alignClass}`}
+        data-mosaic-motion={mosaicMotion}
+        data-mosaic-step={mosaicStep}
+        className={`pointer-events-none fixed z-[35] flex flex-col gap-2.5 px-3 bg-transparent ${sidePosClass} ${heightClass} ${alignClass}`}
         style={{
           width: `${clampedWidth}%`,
           opacity: clampedOpacity,
         }}
       >
-        {visibleItems.map((it) => (
-          <div
-            key={it.id}
-            className="flex min-h-0 flex-1 items-center justify-center bg-transparent overflow-hidden"
-          >
-            <img
-              src={urlMap[it.id]}
-              alt={it.title || 'Diseño frontal'}
-              decoding="async"
-              className={`max-h-full max-w-full bg-transparent ${
-                fit === 'cover' ? 'h-full w-full object-cover rounded-xl' : 'h-full w-full object-contain'
+        {arrangedSlots.map(({ slotIdx, item }) => {
+          const isHero = mosaicMotion === 'spotlight' && slotIdx === heroSlotIdx;
+          const slotAnimClass =
+            mosaicMotion === 'static'
+              ? ''
+              : mosaicMotion === 'swap'
+                ? slotIdx % 2 === 0
+                  ? 'mosaic-anim-swap-l'
+                  : 'mosaic-anim-swap-r'
+                : isHero
+                  ? 'mosaic-anim-spotlight'
+                  : 'mosaic-anim-cascade';
+
+          return (
+            <div
+              key={
+                mosaicMotion === 'static'
+                  ? `static_${slotIdx}_${item.id}`
+                  : `slot_${slotIdx}_${item.id}_${mosaicStep}`
+              }
+              data-mosaic-slot={slotIdx}
+              data-mosaic-item-id={item.id}
+              style={{
+                animationDelay:
+                  mosaicMotion === 'static' ? undefined : `${slotIdx * 85}ms`,
+              }}
+              className={`${slotAnimClass} flex min-h-0 items-center justify-center bg-transparent overflow-hidden transition-all duration-500 ${
+                isHero ? 'flex-[1.35]' : 'flex-1'
               }`}
-            />
-          </div>
-        ))}
+            >
+              <img
+                src={urlMap[item.id]}
+                alt={item.title || 'Diseño frontal'}
+                decoding="async"
+                className={`max-h-full max-w-full bg-transparent ${
+                  fit === 'cover'
+                    ? 'h-full w-full object-cover rounded-xl'
+                    : 'h-full w-full object-contain'
+                }`}
+              />
+            </div>
+          );
+        })}
       </div>
     );
   }

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   GALLERY_TRANSITIONS,
+  MOSAIC_MOTION_OPTIONS,
   TRANSPARENT_IMAGE_ACCEPT,
   USB_FOLDER_PRESETS,
 } from '../../data/defaults';
@@ -409,8 +410,8 @@ export default function SideOverlayEditor({ config, onChange }) {
             </p>
             <div className="grid grid-cols-2 gap-1.5">
               {[
-                { id: 'carousel', label: 'Carrusel (Rota)' },
-                { id: 'collage', label: 'Collage (Varias a la vez)' },
+                { id: 'carousel', label: 'Carrusel (1 grande)' },
+                { id: 'collage', label: 'Mosaico Intercalado' },
               ].map((m) => (
                 <button
                   key={m.id}
@@ -427,6 +428,47 @@ export default function SideOverlayEditor({ config, onChange }) {
               ))}
             </div>
           </div>
+
+          {mode === 'collage' && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase text-emerald-300">
+                <span>Posiciones visibles en mosaico</span>
+                <div className="flex gap-1">
+                  {[2, 3, 4].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => onChange({ ...config, sideOverlayMosaicSlots: n })}
+                      className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
+                        (config.sideOverlayMosaicSlots || 3) === n
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {MOSAIC_MOTION_OPTIONS.map((mo) => (
+                  <button
+                    key={mo.id}
+                    type="button"
+                    title={mo.desc}
+                    onClick={() => onChange({ ...config, sideOverlayMosaicMotion: mo.id })}
+                    className={`rounded-lg px-2 py-1 text-[10px] font-bold text-left transition ${
+                      (config.sideOverlayMosaicMotion || 'cascade') === mo.id
+                        ? 'bg-violet-400 text-slate-950'
+                        : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    {mo.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
@@ -517,10 +559,13 @@ export default function SideOverlayEditor({ config, onChange }) {
             />
           </div>
 
-          {mode === 'carousel' && (
+          {(mode === 'carousel' ||
+            (mode === 'collage' && (config.sideOverlayMosaicMotion || 'cascade') !== 'static')) && (
             <div>
               <div className="flex items-center justify-between text-[11px] text-slate-300">
-                <span>Rotación cada</span>
+                <span>
+                  {mode === 'collage' ? 'Intercambio de posiciones cada' : 'Rotación cada'}
+                </span>
                 <span className="font-mono font-bold text-violet-200">
                   {config.sideOverlayDurationSec || 8} seg
                 </span>

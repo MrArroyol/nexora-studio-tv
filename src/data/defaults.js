@@ -151,6 +151,29 @@ export const GALLERY_TRANSITIONS = [
   { id: 'flip', name: 'Giro 3D (Flip)' },
 ];
 
+export const MOSAIC_MOTION_OPTIONS = [
+  {
+    id: 'cascade',
+    name: 'Cascada Carrusel',
+    desc: 'Las imágenes suben/rotan una por una recorriendo todas las posiciones garantizado',
+  },
+  {
+    id: 'swap',
+    name: 'Intercambio Alternado',
+    desc: 'Cruzan con entrada alternada izquierda/derecha al cambiar de lugar',
+  },
+  {
+    id: 'spotlight',
+    name: 'Foco Rotativo',
+    desc: 'Cada imagen pasa por el puesto protagonista ampliado y recorre todos los lugares',
+  },
+  {
+    id: 'static',
+    name: 'Fijo (Sin movimiento)',
+    desc: 'Mantiene las posiciones fijas sin intercalar',
+  },
+];
+
 export const USB_FOLDER_PRESETS = {
   sideOverlay: 'NexoraTV/capa-frontal',
   gallery: 'NexoraTV/galeria',
@@ -475,10 +498,91 @@ export const DEFAULT_CONFIG = {
   sideOverlayFit: 'contain', // 'contain' | 'cover'
   sideOverlayAlign: 'center', // 'top' | 'center' | 'bottom'
   sideOverlayMode: 'carousel', // 'carousel' | 'collage'
+  sideOverlayMosaicSlots: 3, // 2 | 3 | 4 simultaneous slots in mosaic/collage mode
+  sideOverlayMosaicMotion: 'cascade', // 'cascade' | 'swap' | 'spotlight' | 'static'
   sideOverlayDurationSec: 8,
   sideOverlayTransition: 'fade', // 'fade' | 'slide' | 'zoom' | 'flip'
   sideOverlayUsbFolder: 'NexoraTV/capa-frontal',
   sideOverlayItems: [],
+
+  // NEW WIDGET 3: 15-Day Rolling Calendar & Key Dates (changes automatically every day)
+  calendarWidgetEnabled: false,
+  calendarWidgetPosition: 'top-left',
+  calendarWidgetSize: 'md', // 'sm' | 'md' | 'lg'
+  calendarWidgetOpacity: 88,
+  calendarWidgetTransparentBg: false,
+  calendarWidgetTitle: 'Próximos 15 Días',
+  calendarWidgetEvents: [
+    {
+      id: 'cal_ev_1',
+      dateOffsetDays: 2, // auto-resolves relative if exact date not set, or exact YYYY-MM-DD
+      date: '',
+      title: 'Jornada de Valoración Especial',
+      tag: 'CITAS',
+      color: '#22d3ee',
+    },
+    {
+      id: 'cal_ev_2',
+      dateOffsetDays: 7,
+      date: '',
+      title: 'Promoción Mitad de Quincena',
+      tag: 'PROMO',
+      color: '#fbbf24',
+    },
+    {
+      id: 'cal_ev_3',
+      dateOffsetDays: 13,
+      date: '',
+      title: 'Cierre de Campaña Quincenal',
+      tag: 'ÚLTIMOS DÍAS',
+      color: '#fb7185',
+    },
+  ],
+
+  // NEW WIDGET 4: 15-Day Fortnight Auto-Rotating Campaign (Quincena 1 vs Quincena 2 or exact 15-day cycles)
+  fortnightWidgetEnabled: false,
+  fortnightWidgetPosition: 'bottom-right',
+  fortnightWidgetSize: 'md',
+  fortnightWidgetOpacity: 90,
+  fortnightWidgetMode: 'calendar-quincena', // 'calendar-quincena' (1-15 / 16-fin) | 'rolling-15d'
+  fortnightWidgetStartDate: '', // YYYY-MM-DD anchor for rolling-15d
+  fortnightWidgetCampaigns: [
+    {
+      id: 'fn_1',
+      label: '1ª Quincena (Días 1 al 15)',
+      highlight: '-20%',
+      title: 'Beneficio de Inicio de Mes',
+      subtitle: 'Válido del día 1 al 15 · Pregunta en recepción',
+      badge: 'QUINCENA 1',
+      accent: '#22d3ee',
+    },
+    {
+      id: 'fn_2',
+      label: '2ª Quincena (Días 16 al 31)',
+      highlight: '2 × 1',
+      title: 'Especial Cierre de Mes',
+      subtitle: 'Válido del día 16 al cierre · Cupo limitado',
+      badge: 'QUINCENA 2',
+      accent: '#fbbf24',
+    },
+  ],
+
+  // NEW WIDGET 5: Live Open/Closed Schedule + Time-of-Day Greeting + Weather + 15-Day Notice
+  scheduleWidgetEnabled: false,
+  scheduleWidgetPosition: 'top-right',
+  scheduleWidgetSize: 'md',
+  scheduleWidgetOpacity: 88,
+  scheduleWidgetOpenHour: 9,
+  scheduleWidgetCloseHour: 20,
+  scheduleWidgetOpenDays: [1, 2, 3, 4, 5, 6], // 0=Dom..6=Sab
+  scheduleWidgetMorningMsg: '¡Buenos días! Pregunta por nuestras valoraciones de hoy',
+  scheduleWidgetAfternoonMsg: '¡Buenas tardes! Aprovecha las promociones de esta quincena',
+  scheduleWidgetEveningMsg: '¡Buenas noches! Agenda tu próxima cita por WhatsApp',
+  scheduleWidgetContact: 'Citas y WhatsApp en recepción',
+  scheduleWidgetShowWeather: true,
+  scheduleWidgetSpecialNote: '',
+  scheduleWidgetSpecialUntil: '', // YYYY-MM-DD (auto-hides after date passes)
+
   galleryItems: [
     {
       id: 'gal_demo_1',
@@ -602,6 +706,15 @@ export function loadConfig() {
       sideOverlayItems: Array.isArray(parsed.sideOverlayItems)
         ? parsed.sideOverlayItems
         : structuredClone(DEFAULT_CONFIG.sideOverlayItems),
+      calendarWidgetEvents: Array.isArray(parsed.calendarWidgetEvents)
+        ? parsed.calendarWidgetEvents
+        : structuredClone(DEFAULT_CONFIG.calendarWidgetEvents),
+      fortnightWidgetCampaigns: Array.isArray(parsed.fortnightWidgetCampaigns)
+        ? parsed.fortnightWidgetCampaigns
+        : structuredClone(DEFAULT_CONFIG.fortnightWidgetCampaigns),
+      scheduleWidgetOpenDays: Array.isArray(parsed.scheduleWidgetOpenDays)
+        ? parsed.scheduleWidgetOpenDays
+        : structuredClone(DEFAULT_CONFIG.scheduleWidgetOpenDays),
       tickerMessages: Array.isArray(parsed.tickerMessages)
         ? parsed.tickerMessages
         : structuredClone(DEFAULT_CONFIG.tickerMessages),

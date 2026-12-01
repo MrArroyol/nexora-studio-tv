@@ -50,8 +50,8 @@ export default function ControlCenterOverlay({
     },
     {
       id: 'widgets',
-      label: 'Widgets · Reloj',
-      sub: '6 relojes · Galería PNG',
+      label: 'Widgets (5)',
+      sub: 'Reloj · Galería · 15 Días · +2',
       icon: Clock,
       action: () => onOpenStudioTab('widgets'),
     },

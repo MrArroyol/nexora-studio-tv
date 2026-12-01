@@ -55,7 +55,7 @@ const TABS = [
   { id: 'layouts', label: 'Diseños', icon: LayoutGrid },
   { id: 'sources', label: 'Fuentes TV', icon: Tv },
   { id: 'promos', label: 'Promocionales', icon: Megaphone },
-  { id: 'widgets', label: 'Widgets (Reloj y Galería)', icon: Clock },
+  { id: 'widgets', label: 'Widgets (5 disponibles)', icon: Clock },
   { id: 'overlay', label: 'Capa Frontal (Sin Fondo)', icon: Layers },
   { id: 'brand', label: 'Negocio y Cintillo', icon: Sparkles },
   { id: 'audio', label: 'Audio y Mi Box', icon: Volume2 },
@@ -78,6 +78,7 @@ export default function StudioModal({
   onLoadFromDb,
   onSaveToDb,
   dbStatus,
+  weather,
   now,
   dateShort,
 }) {
@@ -471,11 +472,12 @@ export default function StudioModal({
               />
             )}
 
-            {/* TAB: WIDGETS (6 CLOCKS & TRANSPARENT GALLERY) */}
+            {/* TAB: WIDGETS (5 WIDGETS: CLOCK, GALLERY, 15D CALENDAR, FORTNIGHT CAMPAIGN, LIVE SCHEDULE) */}
             {openTab === 'widgets' && (
               <WidgetsEditor
                 config={config}
                 onChange={onChange}
+                weather={weather}
                 now={now || new Date()}
                 dateShort={dateShort || ''}
               />

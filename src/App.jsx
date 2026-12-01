@@ -31,6 +31,11 @@ import NexoraHome from './components/NexoraHome';
 import ClockWidget from './components/ClockWidget';
 import GalleryWidget from './components/GalleryWidget';
 import SideOverlayLayer from './components/SideOverlayLayer';
+import {
+  CalendarFortnightWidget,
+  FortnightCampaignWidget,
+  SmartScheduleWidget,
+} from './components/SmartTimeWidgets';
 import ControlCenterOverlay from './components/ControlCenterOverlay';
 import StudioModal from './components/studio/StudioModal';
 
@@ -969,6 +974,42 @@ export default function App() {
               transparentBg={config.galleryWidgetTransparentBg !== false}
               onGalleryItemSavedLocal={handleGalleryItemSavedLocal}
             />
+            {/* 3 Dynamic 15-Day / Time-Aware Smart Widgets */}
+            <CalendarFortnightWidget
+              enabled={Boolean(config.calendarWidgetEnabled)}
+              position={config.calendarWidgetPosition}
+              size={config.calendarWidgetSize}
+              opacity={config.calendarWidgetOpacity}
+              transparentBg={Boolean(config.calendarWidgetTransparentBg)}
+              title={config.calendarWidgetTitle}
+              events={config.calendarWidgetEvents}
+            />
+            <FortnightCampaignWidget
+              enabled={Boolean(config.fortnightWidgetEnabled)}
+              position={config.fortnightWidgetPosition}
+              size={config.fortnightWidgetSize}
+              opacity={config.fortnightWidgetOpacity}
+              mode={config.fortnightWidgetMode}
+              startDate={config.fortnightWidgetStartDate}
+              campaigns={config.fortnightWidgetCampaigns}
+            />
+            <SmartScheduleWidget
+              enabled={Boolean(config.scheduleWidgetEnabled)}
+              position={config.scheduleWidgetPosition}
+              size={config.scheduleWidgetSize}
+              opacity={config.scheduleWidgetOpacity}
+              openHour={config.scheduleWidgetOpenHour}
+              closeHour={config.scheduleWidgetCloseHour}
+              openDays={config.scheduleWidgetOpenDays}
+              morningMsg={config.scheduleWidgetMorningMsg}
+              afternoonMsg={config.scheduleWidgetAfternoonMsg}
+              eveningMsg={config.scheduleWidgetEveningMsg}
+              contact={config.scheduleWidgetContact}
+              showWeather={config.scheduleWidgetShowWeather !== false}
+              weather={weather}
+              specialNote={config.scheduleWidgetSpecialNote}
+              specialUntil={config.scheduleWidgetSpecialUntil}
+            />
             {/* Frontmost Lateral Transparent Design Layer (z-[35], above video/promos/ticker) */}
             <SideOverlayLayer
               enabled={Boolean(config.sideOverlayEnabled)}
@@ -980,6 +1021,8 @@ export default function App() {
               fit={config.sideOverlayFit || 'contain'}
               align={config.sideOverlayAlign || 'center'}
               mode={config.sideOverlayMode || 'carousel'}
+              mosaicSlots={config.sideOverlayMosaicSlots || 3}
+              mosaicMotion={config.sideOverlayMosaicMotion || 'cascade'}
               durationSec={config.sideOverlayDurationSec || 8}
               transition={config.sideOverlayTransition || 'fade'}
               onItemSavedLocal={handleSideOverlayItemSavedLocal}
@@ -1127,6 +1170,7 @@ export default function App() {
         onLoadFromDb={handleLoadFromDb}
         onSaveToDb={handleSaveToDb}
         dbStatus={dbStatus}
+        weather={weather}
       />
     </div>
   );

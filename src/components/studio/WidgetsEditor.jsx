@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  CalendarDays,
   Check,
   CheckCircle2,
   Clock,
@@ -12,6 +13,8 @@ import {
   Images,
   Link2,
   Plus,
+  Store,
+  Tag,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -30,6 +33,11 @@ import {
 import { ClockDesignPreview } from '../ClockWidget';
 import { formatDateSpanish, useSelfTickingTime } from '../LiveClockText';
 import UsbFolderImporter from './UsbFolderImporter';
+import {
+  CalendarWidgetPanel,
+  FortnightWidgetPanel,
+  ScheduleWidgetPanel,
+} from './SmartWidgetsPanels';
 
 const POSITIONS = [
   { id: 'top-left', label: 'Arriba Izq' },
@@ -38,9 +46,10 @@ const POSITIONS = [
   { id: 'bottom-right', label: 'Abajo Der' },
 ];
 
-export default function WidgetsEditor({ config, onChange }) {
+export default function WidgetsEditor({ config, onChange, weather }) {
   const now = useSelfTickingTime(1000);
   const dateShort = formatDateSpanish(now).short;
+  const [activeWidgetTab, setActiveWidgetTab] = useState('clock'); // 'clock' | 'gallery' | 'calendar' | 'fortnight' | 'schedule'
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
   const [urlSaveLocal, setUrlSaveLocal] = useState(true);
@@ -246,8 +255,46 @@ export default function WidgetsEditor({ config, onChange }) {
     });
   };
 
+  const widgetTabs = [
+    { id: 'clock', label: 'Reloj (6)', icon: Clock, on: Boolean(config.clockWidgetEnabled) },
+    { id: 'gallery', label: 'Galería PNG', icon: Images, on: Boolean(config.galleryWidgetEnabled) },
+    { id: 'calendar', label: 'Calendario 15d', icon: CalendarDays, on: Boolean(config.calendarWidgetEnabled) },
+    { id: 'fortnight', label: 'Quincena 15d', icon: Tag, on: Boolean(config.fortnightWidgetEnabled) },
+    { id: 'schedule', label: 'Horario Vivo', icon: Store, on: Boolean(config.scheduleWidgetEnabled) },
+  ];
+
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
+      {/* 5-Widget Subtab Hub */}
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-black/35 p-2">
+        {widgetTabs.map((wt) => {
+          const Icon = wt.icon;
+          const active = activeWidgetTab === wt.id;
+          return (
+            <button
+              key={wt.id}
+              type="button"
+              onClick={() => setActiveWidgetTab(wt.id)}
+              className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                active
+                  ? 'bg-cyan-400 text-slate-950 shadow'
+                  : 'bg-white/[0.05] text-slate-200 hover:bg-white/12'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{wt.label}</span>
+              {wt.on && (
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    active ? 'bg-slate-950' : 'bg-emerald-400'
+                  }`}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
       {feedback && (
         <div className="rounded-xl bg-cyan-500/15 border border-cyan-400/40 px-4 py-2.5 text-xs font-medium text-cyan-100">
           {feedback}
@@ -255,6 +302,7 @@ export default function WidgetsEditor({ config, onChange }) {
       )}
 
       {/* SECTION 1: CLOCK WIDGET (6 LIVE DESIGNS) */}
+      {activeWidgetTab === 'clock' && (
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -415,9 +463,11 @@ export default function WidgetsEditor({ config, onChange }) {
           </div>
         </div>
       </section>
+      )}
 
       {/* SECTION 2: TRANSPARENT FLOATING GALLERY WIDGET WITH TRANSITIONS */}
-      <section className="space-y-4 border-t border-white/10 pt-6">
+      {activeWidgetTab === 'gallery' && (
+      <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-400/20 text-emerald-300">
@@ -730,6 +780,22 @@ export default function WidgetsEditor({ config, onChange }) {
           })}
         </div>
       </section>
+      )}
+
+      {/* SECTION 3: 15-DAY ROLLING CALENDAR & KEY DATES */}
+      {activeWidgetTab === 'calendar' && (
+        <CalendarWidgetPanel config={config} onChange={onChange} now={now} />
+      )}
+
+      {/* SECTION 4: 15-DAY AUTO-ROTATING FORTNIGHT CAMPAIGN */}
+      {activeWidgetTab === 'fortnight' && (
+        <FortnightWidgetPanel config={config} onChange={onChange} now={now} />
+      )}
+
+      {/* SECTION 5: LIVE OPEN/CLOSED + SHIFT MESSAGES + WEATHER + EXPIRING NOTICE */}
+      {activeWidgetTab === 'schedule' && (
+        <ScheduleWidgetPanel config={config} onChange={onChange} now={now} weather={weather} />
+      )}
     </div>
   );
 }

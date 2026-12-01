@@ -352,3 +352,64 @@ textarea:focus-visible,
   background-size: 12px 12px;
   background-position: 0 0, 0 6px, 6px -6px, -6px 0;
 }
+
+/* Mosaic / Collage Carousel Swap Animations (GPU transform/opacity -> Mi Box 3 friendly) */
+@keyframes mosaic-cascade-in {
+  from {
+    opacity: 0.15;
+    transform: translate3d(0, 26px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mosaic-swap-left {
+  from {
+    opacity: 0.1;
+    transform: translate3d(-28px, 0, 0) scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mosaic-swap-right {
+  from {
+    opacity: 0.1;
+    transform: translate3d(28px, 0, 0) scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mosaic-spotlight-in {
+  from {
+    opacity: 0.2;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+.mosaic-anim-cascade {
+  animation: mosaic-cascade-in 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mosaic-anim-swap-l {
+  animation: mosaic-swap-left 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mosaic-anim-swap-r {
+  animation: mosaic-swap-right 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mosaic-anim-spotlight {
+  animation: mosaic-spotlight-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
