@@ -271,9 +271,11 @@ export default React.memo(function PromoPlayer({
       if (effectivePromoMode !== 'slides') {
         const p = v.play();
         if (p && typeof p.catch === 'function') {
-          p.catch(() => {
-            v.muted = true;
-            v.play().catch(() => {});
+          p.catch((err) => {
+            if (err?.name === 'NotAllowedError' && !v.muted) {
+              v.muted = true;
+              v.play().catch(() => {});
+            }
           });
         }
       }

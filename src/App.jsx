@@ -965,6 +965,7 @@ export default function App() {
                 interludeTickerReps={config.tickerInterludeTickerReps || 3}
                 interludeCenterReps={config.tickerInterludeCenterReps || 1}
                 interludeSwapAudio={Boolean(config.tickerInterludeSwapAudio)}
+                interludeForceBottomMuted={takeoverActive || effectiveLayout === 'promo-only'}
                 promos={config.promos}
                 galleryItems={config.galleryItems}
                 manualTriggerNonce={interludeTriggerNonce}

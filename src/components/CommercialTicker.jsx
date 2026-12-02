@@ -29,6 +29,7 @@ export default React.memo(function CommercialTicker({
   interludeTickerReps = 3,
   interludeCenterReps = 1,
   interludeSwapAudio = false,
+  interludeForceBottomMuted = false,
   promos = [],
   galleryItems = [],
   manualTriggerNonce = 0,
@@ -71,6 +72,7 @@ export default React.memo(function CommercialTicker({
         tickerReps={interludeTickerReps}
         centerReps={interludeCenterReps}
         swapAudio={interludeSwapAudio}
+        forceBottomMuted={interludeForceBottomMuted}
         promos={promos}
         galleryItems={galleryItems}
         businessName={businessName}

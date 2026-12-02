@@ -1299,14 +1299,43 @@ export default function StudioModal({
 
                     return (
                       <div className="space-y-3">
-                        <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-200">
-                              Alternar forma de presentar el carrusel (Diseños)
-                            </p>
+                        <div className="rounded-xl bg-black/35 border border-cyan-400/30 p-3.5 space-y-3">
+                          {/* Direct 1-click toggle: Change Creative Design on EVERY Playback */}
+                          <div className="flex flex-wrap items-center justify-between gap-2.5">
+                            <label className="inline-flex items-start gap-2.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={isAlternatingDesigns}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    onChange({
+                                      ...config,
+                                      tickerInterludeDesignMode:
+                                        designMode === 'random' ? 'random' : 'cycle',
+                                      tickerInterludeDesignReps: 1,
+                                    });
+                                  } else {
+                                    onChange({
+                                      ...config,
+                                      tickerInterludeDesignMode: 'fixed',
+                                    });
+                                  }
+                                }}
+                                className="mt-0.5 h-4 w-4 accent-emerald-400"
+                              />
+                              <div>
+                                <p className="text-xs font-extrabold text-white">
+                                  Cambiar de diseño creativo en cada reproducción del carrusel
+                                </p>
+                                <p className="text-[10px] text-slate-300/85">
+                                  Cada vez que se reproduzca un video o imagen en el carrusel cambiará automáticamente al siguiente efecto creativo.
+                                </p>
+                              </div>
+                            </label>
+
                             {isAlternatingDesigns && (
                               <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-semibold text-emerald-200">
+                                <span className="rounded-full bg-emerald-400/20 border border-emerald-400/40 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200">
                                   {activePool.length} de 6 en rotación
                                 </span>
                                 {activePool.length < allIds.length && (
@@ -1330,7 +1359,13 @@ export default function StudioModal({
                                 key={dm.id}
                                 type="button"
                                 onClick={() =>
-                                  onChange({ ...config, tickerInterludeDesignMode: dm.id })
+                                  onChange({
+                                    ...config,
+                                    tickerInterludeDesignMode: dm.id,
+                                    ...(dm.id !== 'fixed' && !config.tickerInterludeDesignReps
+                                      ? { tickerInterludeDesignReps: 1 }
+                                      : {}),
+                                  })
                                 }
                                 className={`rounded-xl border px-3 py-2 text-left transition ${
                                   designMode === dm.id
@@ -1349,7 +1384,7 @@ export default function StudioModal({
                           {isAlternatingDesigns && (
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                               <span className="text-[11px] text-slate-300">
-                                Cambiar de diseño cada cuántas repeticiones:
+                                Frecuencia de cambio de diseño:
                               </span>
                               <div className="flex items-center gap-1.5">
                                 {[1, 2, 3, 5].map((n) => (
@@ -1365,7 +1400,7 @@ export default function StudioModal({
                                         : 'bg-white/8 text-slate-200 hover:bg-white/15'
                                     }`}
                                   >
-                                    {n === 1 ? 'Cada 1×' : `Cada ${n}×`}
+                                    {n === 1 ? 'En cada reproducción (1×)' : `Cada ${n}×`}
                                   </button>
                                 ))}
                               </div>

@@ -276,6 +276,7 @@ export function TickerInterludeOverlay({
   tickerReps = 3,
   centerReps = 1,
   swapAudio = false,
+  forceBottomMuted = false,
   promos = [],
   galleryItems = [],
   businessName = 'NEXORA',
@@ -438,10 +439,16 @@ export function TickerInterludeOverlay({
     }
 
     // 2. Resolve active screen position phase ('ticker' | 'center' | 'alternate' by repetition count)
-    let resolvedPosition = position === 'center' ? 'center' : 'ticker';
+    // During scheduled fullscreen promo takeover (`forceBottomMuted`), ALWAYS show at the bottom
+    // above the ticker (never center) and ALWAYS muted, without consuming center-phase turns!
+    let resolvedPosition = forceBottomMuted
+      ? 'ticker'
+      : position === 'center'
+        ? 'center'
+        : 'ticker';
     let phaseStep = 1;
     let phaseTotal = 1;
-    if (position === 'alternate') {
+    if (!forceBottomMuted && position === 'alternate') {
       const tReps = Math.max(1, Math.min(20, Number(tickerReps) || 3));
       const cReps = Math.max(1, Math.min(20, Number(centerReps) || 1));
       const curPhase = phaseCycleRef.current.phase === 'center' ? 'center' : 'ticker';
@@ -463,7 +470,7 @@ export function TickerInterludeOverlay({
       }
     }
 
-    const wantsAudioSwap = Boolean(swapAudio && picked.mediaKind === 'video');
+    const wantsAudioSwap = Boolean(!forceBottomMuted && swapAudio && picked.mediaKind === 'video');
     setActiveSlot({
       item: picked,
       url: resolvedUrl,
@@ -487,6 +494,7 @@ export function TickerInterludeOverlay({
     mediaPool,
     durationSec,
     swapAudio,
+    forceBottomMuted,
     designId,
     designMode,
     eligibleDesigns,
@@ -496,11 +504,13 @@ export function TickerInterludeOverlay({
     centerReps,
   ]);
 
-  // Keep live audio takeover synchronized if user toggles swapAudio while an interlude is visible
+  // Keep live audio takeover synchronized if user toggles swapAudio or takeover starts mid-interlude
   useEffect(() => {
-    const shouldTake = Boolean(activeSlot && swapAudio && activeSlot.item?.mediaKind === 'video');
+    const shouldTake = Boolean(
+      !forceBottomMuted && activeSlot && swapAudio && activeSlot.item?.mediaKind === 'video'
+    );
     onAudioTakeoverRef.current?.(shouldTake);
-  }, [activeSlot, swapAudio]);
+  }, [activeSlot, swapAudio, forceBottomMuted]);
 
   // Periodic timer scheduling: waits `intervalSec` AFTER each interlude finishes!
   useEffect(() => {
@@ -548,10 +558,12 @@ export function TickerInterludeOverlay({
     phaseTotal = 1,
   } = activeSlot;
   const activeDesignId = slotDesignId || designId || 'broadcast-riser';
-  const activePosition = slotPosition || (position === 'center' ? 'center' : 'ticker');
+  const activePosition = forceBottomMuted
+    ? 'ticker'
+    : slotPosition || (position === 'center' ? 'center' : 'ticker');
   const durationSecCss = Math.max(2, durationMs / 1000);
   const isVideo = item.mediaKind === 'video';
-  const playPromoAudio = Boolean(swapAudio && isVideo);
+  const playPromoAudio = Boolean(!forceBottomMuted && swapAudio && isVideo);
   const sz = TICKER_SIZE_MAP[size] || TICKER_SIZE_MAP.md;
   const centerSizeClass = CENTER_SIZE_MAP[size] || CENTER_SIZE_MAP.md;
   const showMeta = showTitle !== false;

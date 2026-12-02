@@ -924,7 +924,7 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
               Interrupción Promocional Programada (Pantalla Completa)
             </p>
             <p className="text-[11px] text-slate-300/80">
-              Pasa tu zona promocional a pantalla completa automáticamente cada cierto tiempo.
+              Pasa tu zona promocional a pantalla completa automáticamente cada cierto tiempo. Mientras corre, el carrusel del cintillo se muestra únicamente abajo y siempre en silencio.
             </p>
           </div>
         </div>
