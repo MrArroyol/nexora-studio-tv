@@ -20,6 +20,7 @@ export default React.memo(function CommercialTicker({
   interludeDesignPool,
   interludeDesignReps = 1,
   interludeIntervalSec = 30,
+  interludeDurationMode = 'video-auto',
   interludeDurationSec = 10,
   interludeSource = 'both',
   interludeShowTitle = true,
@@ -63,6 +64,7 @@ export default React.memo(function CommercialTicker({
         designPool={interludeDesignPool}
         designReps={interludeDesignReps}
         intervalSec={interludeIntervalSec}
+        durationMode={interludeDurationMode}
         durationSec={interludeDurationSec}
         sourceMode={interludeSource}
         showTitle={interludeShowTitle}

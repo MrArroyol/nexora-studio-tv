@@ -8,6 +8,7 @@ export default React.memo(function GalleryWidget({
   enabled = false,
   items = [],
   position = 'bottom-left',
+  centerOffset = 0,
   sizePx = 210,
   opacity = 78,
   durationSec = 6,
@@ -97,15 +98,6 @@ export default React.memo(function GalleryWidget({
 
   if (!enabled || !current || !resolvedUrl) return null;
 
-  const posClass =
-    position === 'top-left'
-      ? 'top-16 left-5'
-      : position === 'top-right'
-        ? 'top-16 right-5'
-        : position === 'bottom-right'
-          ? 'bottom-16 right-5'
-          : 'bottom-16 left-5';
-
   const animClass =
     transition === 'slide'
       ? 'gallery-anim-slide'
@@ -116,11 +108,58 @@ export default React.memo(function GalleryWidget({
           : 'gallery-anim-fade';
 
   const clampedSize = Math.min(360, Math.max(110, Number(sizePx) || 210));
+  const clampedOffset = Math.min(100, Math.max(0, Number(centerOffset) || 0));
+  const t = clampedOffset / 100; // 0 = corner, 1 = dead center of screen
+
+  // Smooth corner-to-center interpolation that works symmetrically on any TV resolution
+  let posStyle = {};
+  if (position === 'center' || clampedOffset >= 100) {
+    posStyle = {
+      left: '50%',
+      top: '50%',
+      transform: 'translate(-50%, -50%)',
+    };
+  } else {
+    const xPct = (1.6 + (50 - 1.6) * t).toFixed(2);
+    const yPct = (9 + (50 - 9) * t).toFixed(2);
+    if (position === 'top-left') {
+      posStyle = {
+        left: `${xPct}%`,
+        top: `${yPct}%`,
+        transform: `translate(${(-50 * t).toFixed(2)}%, ${(-50 * t).toFixed(2)}%)`,
+      };
+    } else if (position === 'top-right') {
+      posStyle = {
+        right: `${xPct}%`,
+        top: `${yPct}%`,
+        transform: `translate(${(50 * t).toFixed(2)}%, ${(-50 * t).toFixed(2)}%)`,
+      };
+    } else if (position === 'bottom-right') {
+      posStyle = {
+        right: `${xPct}%`,
+        bottom: `${yPct}%`,
+        transform: `translate(${(50 * t).toFixed(2)}%, ${(50 * t).toFixed(2)}%)`,
+      };
+    } else {
+      // bottom-left (default)
+      posStyle = {
+        left: `${xPct}%`,
+        bottom: `${yPct}%`,
+        transform: `translate(${(-50 * t).toFixed(2)}%, ${(50 * t).toFixed(2)}%)`,
+      };
+    }
+  }
 
   return (
     <div
-      className={`pointer-events-none fixed z-30 transition-all duration-300 ${posClass}`}
-      style={{ opacity: Math.min(1, Math.max(0.15, (Number(opacity) || 78) / 100)) }}
+      data-gallery-widget
+      data-gallery-position={position}
+      data-gallery-center-offset={clampedOffset}
+      className="pointer-events-none fixed z-30 transition-all duration-300"
+      style={{
+        ...posStyle,
+        opacity: Math.min(1, Math.max(0.15, (Number(opacity) || 78) / 100)),
+      }}
     >
       <div
         className={`overflow-hidden ${

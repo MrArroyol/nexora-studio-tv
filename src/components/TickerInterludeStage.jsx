@@ -95,12 +95,22 @@ function InterludeMediaViewport({
   className = '',
   transparentGallery = false,
   unmuted = false,
+  finishOnEnd = false,
+  onMediaEnded,
+  onDurationResolved,
 }) {
   const videoRef = useRef(null);
+  const endedFiredRef = useRef(false);
+  const onMediaEndedRef = useRef(onMediaEnded);
+  onMediaEndedRef.current = onMediaEnded;
+  const onDurationResolvedRef = useRef(onDurationResolved);
+  onDurationResolvedRef.current = onDurationResolved;
+
   const trimStart = Math.max(0, Number(item?.trimStartSec) || 0);
   const trimEnd = Number(item?.trimEndSec) > trimStart ? Number(item.trimEndSec) : 0;
 
   useEffect(() => {
+    endedFiredRef.current = false;
     const el = videoRef.current;
     if (!el || item?.mediaKind !== 'video' || !resolvedUrl) return undefined;
 
@@ -133,6 +143,11 @@ function InterludeMediaViewport({
     };
 
     const onLoadedMetadata = () => {
+      if (Number.isFinite(el.duration) && el.duration > 0.5) {
+        const effEnd = trimEnd > trimStart ? Math.min(trimEnd, el.duration) : el.duration;
+        const clipSec = Math.max(1, Number((effEnd - trimStart).toFixed(1)));
+        onDurationResolvedRef.current?.(clipSec);
+      }
       if (trimStart > 0) {
         seekedStart = true;
         try {
@@ -155,13 +170,19 @@ function InterludeMediaViewport({
       el.removeEventListener('loadedmetadata', onLoadedMetadata);
       flushVideo(el);
     };
-  }, [item?.mediaKind, resolvedUrl, trimStart]);
+  }, [item?.mediaKind, resolvedUrl, trimStart, trimEnd]);
 
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.muted = !unmuted;
     }
   }, [unmuted]);
+
+  const fireEndedOnce = () => {
+    if (endedFiredRef.current) return;
+    endedFiredRef.current = true;
+    onMediaEndedRef.current?.();
+  };
 
   if (!item) return null;
 
@@ -173,12 +194,16 @@ function InterludeMediaViewport({
           ref={videoRef}
           muted={!unmuted}
           playsInline
-          loop={trimEnd <= 0 && trimStart <= 0}
+          loop={!finishOnEnd && trimEnd <= 0 && trimStart <= 0}
           disablePictureInPicture
           preload="metadata"
           className={`h-full w-full ${fitClass}`}
           onTimeUpdate={(e) => {
             if (trimEnd > trimStart && e.currentTarget.currentTime >= trimEnd - 0.08) {
+              if (finishOnEnd) {
+                fireEndedOnce();
+                return;
+              }
               try {
                 e.currentTarget.currentTime = trimStart;
                 if (e.currentTarget.paused) e.currentTarget.play().catch(() => {});
@@ -188,6 +213,10 @@ function InterludeMediaViewport({
             }
           }}
           onEnded={(e) => {
+            if (finishOnEnd) {
+              fireEndedOnce();
+              return;
+            }
             try {
               e.currentTarget.currentTime = trimStart;
               e.currentTarget.play().catch(() => {});
@@ -267,6 +296,7 @@ export function TickerInterludeOverlay({
   designPool = ALL_DESIGN_IDS,
   designReps = 1,
   intervalSec = 30,
+  durationMode = 'video-auto',
   durationSec = 10,
   sourceMode = 'both',
   showTitle = true,
@@ -379,19 +409,39 @@ export function TickerInterludeOverlay({
       if (!resolvedUrl) return;
     }
 
-    // Respect per-video custom duration or trimmed clip duration when explicitly set!
-    let targetSec = Math.max(4, Math.min(120, Number(durationSec) || 10));
+    // Compute playback duration:
+    // - In 'video-auto' mode: videos automatically adapt to their REAL duration (or trim / per-video custom time),
+    //   finishing cleanly on `onEnded` / `trimEnd` without cutting the video short!
+    // - In 'custom' mode (or for images/cards): uses the configured custom interlude duration (`durationSec`).
+    const baseCustomSec = Math.max(4, Math.min(180, Number(durationSec) || 10));
+    let targetSec = baseCustomSec;
+    let autoAdaptVideo = false;
+
     if (picked.mediaKind === 'video') {
       const trimStart = Math.max(0, Number(picked.trimStartSec) || 0);
       const trimEnd = Number(picked.trimEndSec) > trimStart ? Number(picked.trimEndSec) : 0;
-      if (picked.customDurationEnabled && Number(picked.durationSec) >= 2) {
-        targetSec = Math.max(2, Math.min(180, Number(picked.durationSec)));
-      } else if (trimEnd > trimStart) {
-        targetSec = Math.max(2, Math.min(180, Number((trimEnd - trimStart).toFixed(1))));
+      if (durationMode !== 'custom') {
+        if (picked.customDurationEnabled && Number(picked.durationSec) >= 2) {
+          targetSec = Math.max(2, Math.min(300, Number(picked.durationSec)));
+        } else {
+          autoAdaptVideo = true;
+          if (trimEnd > trimStart) {
+            targetSec = Math.max(2, Math.min(300, Number((trimEnd - trimStart).toFixed(1))));
+          } else if (Number(picked.videoDurationSec) >= 2) {
+            targetSec = Math.max(2, Math.min(300, Number(picked.videoDurationSec)));
+          } else {
+            // Generous fallback while video metadata resolves exact real duration
+            targetSec = 90;
+          }
+        }
+      } else {
+        targetSec = baseCustomSec;
       }
     }
 
     const durMs = Math.round(targetSec * 1000);
+    // In auto-adapt mode, give safety timeout +1.5s cushion so `onMediaEnded` dismisses on the exact final frame
+    const safetyHideMs = autoAdaptVideo ? durMs + 1500 : durMs;
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
 
     // 1. Resolve active presentation design (fixed | sequential cycle | random alternation)
@@ -476,6 +526,8 @@ export function TickerInterludeOverlay({
       url: resolvedUrl,
       nonce: Date.now(),
       durationMs: durMs,
+      autoAdaptVideo,
+      durationResolvedNonce: 0,
       designId: resolvedDesignId,
       position: resolvedPosition,
       phaseStep,
@@ -489,9 +541,10 @@ export function TickerInterludeOverlay({
       onActiveChangeRef.current?.(false);
       onAudioTakeoverRef.current?.(false);
       hideTimerRef.current = null;
-    }, durMs);
+    }, safetyHideMs);
   }, [
     mediaPool,
+    durationMode,
     durationSec,
     swapAudio,
     forceBottomMuted,
@@ -503,6 +556,30 @@ export function TickerInterludeOverlay({
     tickerReps,
     centerReps,
   ]);
+
+  // When a video's real duration resolves in 'video-auto' mode, update progress bar & safety timeout!
+  const handleAutoDurationResolved = useCallback((realSec) => {
+    const safeSec = Math.max(2, Math.min(600, Number(realSec) || 10));
+    const exactMs = Math.round(safeSec * 1000);
+    setActiveSlot((prev) => {
+      if (!prev || !prev.autoAdaptVideo) return prev;
+      if (Math.abs(prev.durationMs - exactMs) < 400 && prev.durationResolvedNonce > 0) {
+        return prev;
+      }
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = setTimeout(() => {
+        setActiveSlot(null);
+        onActiveChangeRef.current?.(false);
+        onAudioTakeoverRef.current?.(false);
+        hideTimerRef.current = null;
+      }, exactMs + 1500);
+      return {
+        ...prev,
+        durationMs: exactMs,
+        durationResolvedNonce: (prev.durationResolvedNonce || 0) + 1,
+      };
+    });
+  }, []);
 
   // Keep live audio takeover synchronized if user toggles swapAudio or takeover starts mid-interlude
   useEffect(() => {
@@ -552,6 +629,8 @@ export function TickerInterludeOverlay({
     url,
     nonce,
     durationMs,
+    autoAdaptVideo = false,
+    durationResolvedNonce = 0,
     designId: slotDesignId,
     position: slotPosition,
     phaseStep = 1,
@@ -568,10 +647,16 @@ export function TickerInterludeOverlay({
   const centerSizeClass = CENTER_SIZE_MAP[size] || CENTER_SIZE_MAP.md;
   const showMeta = showTitle !== false;
 
+  const viewportAdaptiveProps = {
+    finishOnEnd: Boolean(autoAdaptVideo),
+    onMediaEnded: autoAdaptVideo ? dismiss : undefined,
+    onDurationResolved: autoAdaptVideo ? handleAutoDurationResolved : undefined,
+  };
+
   const ProgressStrip = (
     <div className="h-1 w-full bg-white/10 overflow-hidden">
       <div
-        key={`pbar_${nonce}`}
+        key={`pbar_${nonce}_${durationResolvedNonce}`}
         className="nexora-progress-bar h-full w-full"
         style={{
           backgroundColor: 'var(--nexora-accent)',
@@ -618,6 +703,8 @@ export function TickerInterludeOverlay({
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
+        data-interlude-duration-mode={durationMode}
+        data-interlude-auto-adapt={String(Boolean(autoAdaptVideo))}
         className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-black/45 p-6"
       >
         <div
@@ -686,6 +773,7 @@ export function TickerInterludeOverlay({
                 resolvedUrl={url}
                 transparentGallery={isPolaroid}
                 unmuted={playPromoAudio}
+              {...viewportAdaptiveProps}
                 className="aspect-video max-h-[68vh] w-full"
               />
               {(!showMeta || isPolaroid) && SubtleCornerCloseBtn}
@@ -751,6 +839,8 @@ export function TickerInterludeOverlay({
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
+        data-interlude-duration-mode={durationMode}
+        data-interlude-auto-adapt={String(Boolean(autoAdaptVideo))}
         className={`interlude-anim-riser pointer-events-auto absolute bottom-full right-3 z-30 mb-2 ${sz.cardW} overflow-hidden rounded-2xl nexora-glass shadow-2xl shadow-black/80 border border-white/18`}
       >
         {showMeta && (
@@ -780,6 +870,7 @@ export function TickerInterludeOverlay({
             item={item}
             resolvedUrl={url}
             unmuted={playPromoAudio}
+            {...viewportAdaptiveProps}
             className={`${sz.mediaH} w-full`}
           />
           {!showMeta && SubtleCornerCloseBtn}
@@ -811,6 +902,8 @@ export function TickerInterludeOverlay({
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
+        data-interlude-duration-mode={durationMode}
+        data-interlude-auto-adapt={String(Boolean(autoAdaptVideo))}
         className={`interlude-anim-spotlight pointer-events-auto absolute bottom-full left-0 z-30 mb-1.5 ${sz.dockW} overflow-hidden rounded-2xl bg-slate-950/95 shadow-2xl shadow-black/85 border-2`}
         style={{ borderColor: 'var(--nexora-accent)' }}
       >
@@ -833,6 +926,7 @@ export function TickerInterludeOverlay({
             item={item}
             resolvedUrl={url}
             unmuted={playPromoAudio}
+            {...viewportAdaptiveProps}
             className={`${sz.mediaH} w-full`}
           />
           {!showMeta && SubtleCornerCloseBtn}
@@ -854,6 +948,8 @@ export function TickerInterludeOverlay({
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
+        data-interlude-duration-mode={durationMode}
+        data-interlude-auto-adapt={String(Boolean(autoAdaptVideo))}
         className={`interlude-anim-drawer pointer-events-auto absolute bottom-full ${
           showMeta ? 'inset-x-0' : `right-0 ${sz.cardW}`
         } z-30 mb-1.5 overflow-hidden rounded-2xl nexora-glass border border-white/15 shadow-2xl shadow-black/80`}
@@ -888,6 +984,7 @@ export function TickerInterludeOverlay({
                 item={item}
                 resolvedUrl={url}
                 unmuted={playPromoAudio}
+              {...viewportAdaptiveProps}
                 className={`${sz.drawerMedia} rounded-xl border border-white/15`}
               />
               <button
@@ -906,6 +1003,7 @@ export function TickerInterludeOverlay({
               item={item}
               resolvedUrl={url}
               unmuted={playPromoAudio}
+              {...viewportAdaptiveProps}
               className={`${sz.drawerPureH} w-full`}
             />
             {SubtleCornerCloseBtn}
@@ -929,6 +1027,8 @@ export function TickerInterludeOverlay({
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
+        data-interlude-duration-mode={durationMode}
+        data-interlude-auto-adapt={String(Boolean(autoAdaptVideo))}
         className={`interlude-anim-polaroid pointer-events-auto absolute bottom-full right-6 z-30 mb-3 ${sz.polaroidW} overflow-hidden rounded-2xl shadow-2xl shadow-black/80 ${
           isTransparentGallery
             ? 'bg-slate-950/75 border border-white/25 p-2'
@@ -941,6 +1041,7 @@ export function TickerInterludeOverlay({
             resolvedUrl={url}
             transparentGallery
             unmuted={playPromoAudio}
+            {...viewportAdaptiveProps}
             className={`${sz.mediaH} w-full rounded-xl`}
           />
           {showMeta && (
@@ -993,6 +1094,8 @@ export function TickerInterludeOverlay({
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
+        data-interlude-duration-mode={durationMode}
+        data-interlude-auto-adapt={String(Boolean(autoAdaptVideo))}
         className={`interlude-anim-ribbon pointer-events-auto absolute bottom-full right-0 z-30 mb-2 flex ${sz.ribbonW} overflow-hidden rounded-l-2xl bg-slate-950/95 border border-r-0 border-white/15 shadow-2xl shadow-black/85`}
       >
         <div className="w-2 shrink-0" style={{ backgroundColor: 'var(--nexora-accent)' }} />
@@ -1018,6 +1121,7 @@ export function TickerInterludeOverlay({
               item={item}
               resolvedUrl={url}
               unmuted={playPromoAudio}
+              {...viewportAdaptiveProps}
               className={`${sz.mediaH} w-full`}
             />
             {!showMeta && SubtleCornerCloseBtn}
@@ -1046,6 +1150,8 @@ export function TickerInterludeOverlay({
       data-interlude-size={size}
       data-interlude-show-title={String(showMeta)}
       data-interlude-audio-swap={String(playPromoAudio)}
+      data-interlude-duration-mode={durationMode}
+      data-interlude-auto-adapt={String(Boolean(autoAdaptVideo))}
       className="pointer-events-auto absolute bottom-full left-1/2 z-30 mb-2.5 -translate-x-1/2"
     >
       {showMeta ? (
@@ -1057,6 +1163,7 @@ export function TickerInterludeOverlay({
             item={item}
             resolvedUrl={url}
             unmuted={playPromoAudio}
+            {...viewportAdaptiveProps}
             className={`${sz.capsuleMedia} shrink-0 rounded-2xl border border-white/15`}
           />
           <div className="flex-1 min-w-0 space-y-1">
@@ -1093,6 +1200,7 @@ export function TickerInterludeOverlay({
             item={item}
             resolvedUrl={url}
             unmuted={playPromoAudio}
+            {...viewportAdaptiveProps}
             className={`${sz.capsulePureH} w-full`}
           />
           {SubtleCornerCloseBtn}

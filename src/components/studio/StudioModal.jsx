@@ -31,6 +31,7 @@ import {
   TICKER_FONT_OPTIONS,
   TICKER_INTERLUDE_DESIGNS,
   TICKER_INTERLUDE_DESIGN_MODE_OPTIONS,
+  TICKER_INTERLUDE_DURATION_MODE_OPTIONS,
   TICKER_INTERLUDE_POSITION_OPTIONS,
   TICKER_INTERLUDE_SIZE_OPTIONS,
   TRANSPARENT_IMAGE_ACCEPT,
@@ -1176,45 +1177,86 @@ export default function StudioModal({
                       </div>
                     </div>
 
-                    {/* Interlude Duration (How long it stays visible) */}
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
+                    {/* Interlude Duration: Adapt automatically to each video OR Custom fixed duration */}
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-bold text-white">Duración del interludio</span>
                         <span className="font-mono font-bold text-emerald-300">
-                          {config.tickerInterludeDurationSec || 10} seg
+                          {(config.tickerInterludeDurationMode || 'video-auto') === 'video-auto'
+                            ? `Auto video · ${config.tickerInterludeDurationSec || 10}s img`
+                            : `${config.tickerInterludeDurationSec || 10} seg`}
                         </span>
                       </div>
-                      <input
-                        type="range"
-                        min={4}
-                        max={45}
-                        step={1}
-                        value={config.tickerInterludeDurationSec || 10}
-                        onChange={(e) =>
-                          onChange({
-                            ...config,
-                            tickerInterludeDurationSec: Number(e.target.value),
-                          })
-                        }
-                        className="w-full accent-emerald-400"
-                      />
-                      <div className="flex gap-1.5">
-                        {[6, 10, 15, 25].map((sec) => (
-                          <button
-                            key={sec}
-                            type="button"
-                            onClick={() =>
-                              onChange({ ...config, tickerInterludeDurationSec: sec })
-                            }
-                            className={`flex-1 rounded-lg py-1 text-[10px] font-bold transition ${
-                              (config.tickerInterludeDurationSec || 10) === sec
-                                ? 'bg-emerald-400 text-slate-950'
-                                : 'bg-white/8 text-slate-300 hover:bg-white/15'
-                            }`}
-                          >
-                            {sec}s
-                          </button>
-                        ))}
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {TICKER_INTERLUDE_DURATION_MODE_OPTIONS.map((dm) => {
+                          const active =
+                            (config.tickerInterludeDurationMode || 'video-auto') === dm.id;
+                          return (
+                            <button
+                              key={dm.id}
+                              type="button"
+                              onClick={() =>
+                                onChange({ ...config, tickerInterludeDurationMode: dm.id })
+                              }
+                              className={`rounded-lg border px-2 py-1.5 text-left transition ${
+                                active
+                                  ? 'border-emerald-400 bg-emerald-400/20 text-white'
+                                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                              }`}
+                            >
+                              <p className="text-[11px] font-bold">{dm.label}</p>
+                              <p className="text-[9px] text-slate-300/80 leading-tight mt-0.5">
+                                {dm.desc}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="space-y-1.5 pt-0.5">
+                        <div className="flex items-center justify-between text-[10px] text-slate-300">
+                          <span>
+                            {(config.tickerInterludeDurationMode || 'video-auto') === 'video-auto'
+                              ? 'Tiempo base para imágenes y tarjetas:'
+                              : 'Tiempo personalizado para todos los interludios:'}
+                          </span>
+                          <span className="font-mono font-bold text-emerald-300">
+                            {config.tickerInterludeDurationSec || 10} seg
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={4}
+                          max={90}
+                          step={1}
+                          value={config.tickerInterludeDurationSec || 10}
+                          onChange={(e) =>
+                            onChange({
+                              ...config,
+                              tickerInterludeDurationSec: Number(e.target.value),
+                            })
+                          }
+                          className="w-full accent-emerald-400"
+                        />
+                        <div className="flex gap-1.5">
+                          {[6, 10, 15, 25, 45].map((sec) => (
+                            <button
+                              key={sec}
+                              type="button"
+                              onClick={() =>
+                                onChange({ ...config, tickerInterludeDurationSec: sec })
+                              }
+                              className={`flex-1 rounded-lg py-1 text-[10px] font-bold transition ${
+                                (config.tickerInterludeDurationSec || 10) === sec
+                                  ? 'bg-emerald-400 text-slate-950'
+                                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                              }`}
+                            >
+                              {sec}s
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   </div>

@@ -523,14 +523,25 @@ export default function WidgetsEditor({ config, onChange, weather }) {
             </label>
           </div>
 
-          <div className="space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Posición en pantalla</p>
+          <div className="space-y-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+              Posición en pantalla
+            </p>
             <div className="grid grid-cols-2 gap-1.5">
               {POSITIONS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => onChange({ ...config, galleryWidgetPosition: p.id })}
+                  onClick={() =>
+                    onChange({
+                      ...config,
+                      galleryWidgetPosition: p.id,
+                      galleryWidgetCenterOffset:
+                        (config.galleryWidgetCenterOffset || 0) >= 100
+                          ? 0
+                          : config.galleryWidgetCenterOffset || 0,
+                    })
+                  }
                   className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
                     (config.galleryWidgetPosition || 'bottom-left') === p.id
                       ? 'bg-emerald-400 text-slate-950'
@@ -540,7 +551,70 @@ export default function WidgetsEditor({ config, onChange, weather }) {
                   {p.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...config,
+                    galleryWidgetPosition: 'center',
+                    galleryWidgetCenterOffset: 100,
+                  })
+                }
+                className={`col-span-2 rounded-lg py-1.5 text-[11px] font-bold transition ${
+                  (config.galleryWidgetPosition || 'bottom-left') === 'center'
+                    ? 'bg-emerald-400 text-slate-950'
+                    : 'bg-white/8 text-emerald-200 hover:bg-white/15'
+                }`}
+              >
+                Centro de la pantalla
+              </button>
             </div>
+
+            {/* Pull gallery progressively closer to the center from the selected corner */}
+            {(config.galleryWidgetPosition || 'bottom-left') !== 'center' && (
+              <div className="rounded-xl bg-black/35 border border-emerald-400/25 p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-emerald-200">Acercar al centro</span>
+                  <span className="font-mono font-bold text-emerald-300">
+                    {config.galleryWidgetCenterOffset || 0}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={config.galleryWidgetCenterOffset || 0}
+                  onChange={(e) =>
+                    onChange({ ...config, galleryWidgetCenterOffset: Number(e.target.value) })
+                  }
+                  className="w-full accent-emerald-400"
+                />
+                <div className="flex gap-1">
+                  {[
+                    { v: 0, label: 'Esquina' },
+                    { v: 30, label: '30%' },
+                    { v: 55, label: '55%' },
+                    { v: 80, label: '80%' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() =>
+                        onChange({ ...config, galleryWidgetCenterOffset: opt.v })
+                      }
+                      className={`flex-1 rounded-md py-0.5 text-[9px] font-bold transition ${
+                        (config.galleryWidgetCenterOffset || 0) === opt.v
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">

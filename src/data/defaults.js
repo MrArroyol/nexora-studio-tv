@@ -167,6 +167,19 @@ export const TICKER_INTERLUDE_DESIGN_MODE_OPTIONS = [
   { id: 'random', label: 'Alternar aleatorio', desc: 'Elige un diseño distinto al azar en cada cambio' },
 ];
 
+export const TICKER_INTERLUDE_DURATION_MODE_OPTIONS = [
+  {
+    id: 'video-auto',
+    label: 'Adaptar al video',
+    desc: 'Se ajusta automáticamente a la duración real de cada video (o su recorte)',
+  },
+  {
+    id: 'custom',
+    label: 'Personalizada',
+    desc: 'Usa siempre la duración exacta en segundos que elijas abajo',
+  },
+];
+
 export const GALLERY_TRANSITIONS = [
   { id: 'fade', name: 'Desvanecer (Fade)' },
   { id: 'slide', name: 'Deslizar (Slide)' },
@@ -1087,6 +1100,7 @@ export const DEFAULT_CONFIG = {
   ],
   tickerInterludeDesignReps: 1, // Appearances on current design before switching to next design
   tickerInterludeIntervalSec: 30,
+  tickerInterludeDurationMode: 'video-auto', // 'video-auto' | 'custom'
   tickerInterludeDurationSec: 10,
   tickerInterludeSource: 'both', // 'both' | 'promos' | 'gallery'
   tickerInterludeScope: 'all', // 'all' | 'tv-only'
@@ -1114,7 +1128,8 @@ export const DEFAULT_CONFIG = {
 
   // Transparent Floating Gallery Widget with smooth transitions
   galleryWidgetEnabled: false,
-  galleryWidgetPosition: 'bottom-left', // 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+  galleryWidgetPosition: 'bottom-left', // 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center'
+  galleryWidgetCenterOffset: 0, // 0% (corner) -> 100% (pulled progressively closer to center)
   galleryWidgetSizePx: 210,
   galleryWidgetOpacity: 78,
   galleryWidgetDurationSec: 6,

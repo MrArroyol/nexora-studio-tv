@@ -956,6 +956,7 @@ export default function App() {
                 interludeDesignPool={config.tickerInterludeDesignPool}
                 interludeDesignReps={config.tickerInterludeDesignReps || 1}
                 interludeIntervalSec={config.tickerInterludeIntervalSec || 30}
+                interludeDurationMode={config.tickerInterludeDurationMode || 'video-auto'}
                 interludeDurationSec={config.tickerInterludeDurationSec || 10}
                 interludeSource={config.tickerInterludeSource || 'both'}
                 interludeShowTitle={config.tickerInterludeShowTitle !== false}
@@ -988,6 +989,7 @@ export default function App() {
               enabled={Boolean(config.galleryWidgetEnabled)}
               items={config.galleryItems}
               position={config.galleryWidgetPosition}
+              centerOffset={config.galleryWidgetCenterOffset || 0}
               sizePx={config.galleryWidgetSizePx}
               opacity={config.galleryWidgetOpacity}
               durationSec={config.galleryWidgetDurationSec}
