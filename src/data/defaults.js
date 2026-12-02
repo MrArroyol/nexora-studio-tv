@@ -144,6 +144,18 @@ export const TICKER_INTERLUDE_DESIGNS = [
   },
 ];
 
+export const TICKER_INTERLUDE_SIZE_OPTIONS = [
+  { id: 'sm', label: 'Compacto', desc: 'Miniatura discreta' },
+  { id: 'md', label: 'Mediano', desc: 'Equilibrado en TV' },
+  { id: 'lg', label: 'Grande', desc: 'Alto impacto comercial' },
+  { id: 'xl', label: 'Extra Grande', desc: 'Destacado estilo cine' },
+];
+
+export const TICKER_INTERLUDE_POSITION_OPTIONS = [
+  { id: 'ticker', label: 'Sobre el cintillo', desc: 'Emerge desde la barra inferior según el diseño' },
+  { id: 'center', label: 'Centro de la pantalla', desc: 'Aparece protagonizando el centro del televisor' },
+];
+
 export const GALLERY_TRANSITIONS = [
   { id: 'fade', name: 'Desvanecer (Fade)' },
   { id: 'slide', name: 'Deslizar (Slide)' },
@@ -465,6 +477,10 @@ export const DEFAULT_CONFIG = {
   tickerInterludeDurationSec: 10,
   tickerInterludeSource: 'both', // 'both' | 'promos' | 'gallery'
   tickerInterludeScope: 'all', // 'all' | 'tv-only'
+  tickerInterludeShowTitle: true, // true = muestra título/etiqueta, false = solo imagen/video limpio
+  tickerInterludeSize: 'md', // 'sm' | 'md' | 'lg' | 'xl'
+  tickerInterludePosition: 'ticker', // 'ticker' | 'center'
+  tickerInterludeSwapAudio: false, // true = silencia TV y reproduce audio del video promo durante interludio
   tickerMessages: [
     '¡Bienvenidos! Conéctate gratis a nuestra red Wi-Fi_Clientes_5G',
     'Promoción del día: pregunta por nuestros combos especiales',

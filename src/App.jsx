@@ -61,6 +61,7 @@ export default function App() {
   const [takeoverActive, setTakeoverActive] = useState(false);
   const [takeoverRemaining, setTakeoverRemaining] = useState(0);
   const [interludeTriggerNonce, setInterludeTriggerNonce] = useState(0);
+  const [interludeAudioTakeover, setInterludeAudioTakeover] = useState(false);
   const [syncStatus, setSyncStatus] = useState('');
   const [dbStatus, setDbStatus] = useState({ busy: false, message: '', screens: [] });
 
@@ -412,13 +413,18 @@ export default function App() {
     []
   );
 
-  // Persist locally-downloaded promo path/mediaId back into config so it NEVER re-downloads!
+  // Persist locally-downloaded promo path/mediaId back into config for ALL strips sharing that URL!
   const handlePromoSavedLocal = useCallback((promoId, localMeta) => {
     if (!promoId || (!localMeta?.mediaId && !localMeta?.localNativePath)) return;
     setConfig((prev) => {
+      const originItem = prev.promos.find((p) => p.id === promoId);
+      const sharedUrl = originItem?.url?.trim() || '';
       let changed = false;
       const nextPromos = prev.promos.map((item) => {
-        if (item.id !== promoId) return item;
+        const matches =
+          item.id === promoId ||
+          (sharedUrl && item.url && item.url.trim() === sharedUrl && !item.mediaId && !item.localNativePath);
+        if (!matches) return item;
         if (
           (localMeta.mediaId && item.mediaId === localMeta.mediaId) ||
           (localMeta.localNativePath && item.localNativePath === localMeta.localNativePath)
@@ -613,8 +619,11 @@ export default function App() {
     WALLPAPER_PRESETS.find((w) => w.id === config.wallpaperId) || WALLPAPER_PRESETS[0];
 
   const effectiveLayout = takeoverActive ? 'promo-only' : config.layout;
-  const tvMuted = config.audioMode !== 'tv' || effectiveLayout === 'promo-only';
-  const promoMuted = config.audioMode !== 'promo';
+  const tvMuted =
+    config.audioMode !== 'tv' ||
+    effectiveLayout === 'promo-only' ||
+    interludeAudioTakeover;
+  const promoMuted = config.audioMode !== 'promo' || interludeAudioTakeover;
 
   // Critical for Xiaomi Mi Box 3 (2 GB RAM): stop decoding a hidden 3rd 1080p background video
   // whenever we're in split-screen / TV / promo layouts so YouTube & HLS get full hardware decode!
@@ -946,10 +955,15 @@ export default function App() {
                 interludeIntervalSec={config.tickerInterludeIntervalSec || 30}
                 interludeDurationSec={config.tickerInterludeDurationSec || 10}
                 interludeSource={config.tickerInterludeSource || 'both'}
+                interludeShowTitle={config.tickerInterludeShowTitle !== false}
+                interludeSize={config.tickerInterludeSize || 'md'}
+                interludePosition={config.tickerInterludePosition || 'ticker'}
+                interludeSwapAudio={Boolean(config.tickerInterludeSwapAudio)}
                 promos={config.promos}
                 galleryItems={config.galleryItems}
                 manualTriggerNonce={interludeTriggerNonce}
                 onManualTriggerInterlude={triggerTickerInterlude}
+                onAudioTakeoverChange={setInterludeAudioTakeover}
               />
             )}
 

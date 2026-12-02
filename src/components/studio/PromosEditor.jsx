@@ -3,7 +3,9 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  Clock,
   CloudDownload,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -14,6 +16,7 @@ import {
   Link2,
   Megaphone,
   Plus,
+  Scissors,
   Sparkles,
   Trash2,
   Upload,
@@ -38,6 +41,17 @@ import {
   resolveLocalPromoSource,
 } from '../../lib/promoOptimizer';
 import UsbFolderImporter from './UsbFolderImporter';
+import VideoTrimStripEditor, { formatSecShort } from './VideoTrimStripEditor';
+
+function nextStripTitle(baseTitle = 'Video Promo', existingPromos = []) {
+  const cleanBase = (baseTitle || 'Video Promo').replace(/\s*\(Tira\s+\d+\)\s*$/i, '').trim() || 'Video Promo';
+  const existingTitles = new Set((existingPromos || []).map((p) => (p.title || '').toLowerCase()));
+  for (let n = 2; n < 99; n += 1) {
+    const candidate = `${cleanBase} (Tira ${n})`;
+    if (!existingTitles.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${cleanBase} (Copia)`;
+}
 
 const CARD_GRADIENTS = [
   { name: 'Océano Nexora', css: 'linear-gradient(155deg, #0c2340 0%, #0b3a4a 48%, #071322 100%)' },
@@ -72,6 +86,7 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
   const [optimizingMsg, setOptimizingMsg] = useState('');
   const [feedback, setFeedback] = useState('');
   const [storageInfo, setStorageInfo] = useState(null);
+  const [editingTrimId, setEditingTrimId] = useState('');
 
   const refreshStorage = () => {
     getCombinedStorageInfo().then(setStorageInfo).catch(() => {});
@@ -111,10 +126,11 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
         },
       });
       if (res.ok) {
+        const sharedUrl = item.url.trim();
         onChange({
           ...config,
           promos: config.promos.map((p) =>
-            p.id === item.id
+            p.id === item.id || (sharedUrl && p.url && p.url.trim() === sharedUrl && !isPromoSavedLocally(p))
               ? {
                   ...p,
                   mediaId: res.mediaId || p.mediaId || '',
@@ -394,16 +410,109 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
     onChange({ ...config, promos: copy });
   };
 
+  const updatePromoFields = (id, patch) => {
+    onChange({
+      ...config,
+      promos: config.promos.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    });
+  };
+
+  const duplicatePromoStrip = (item) => {
+    const idx = config.promos.findIndex((p) => p.id === item.id);
+    const newId = `promo_strip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const copyItem = {
+      ...structuredClone(item),
+      id: newId,
+      title: nextStripTitle(item.title, config.promos),
+    };
+    const nextList = [...config.promos];
+    nextList.splice(idx >= 0 ? idx + 1 : 0, 0, copyItem);
+    onChange({ ...config, promos: nextList });
+    if (item.kind === 'video') {
+      setEditingTrimId(newId);
+    }
+    showMsg(`Se duplicó "${copyItem.title}" compartiendo el mismo archivo local (0 MB extra).`);
+  };
+
+  const duplicateNextVideoSegment = (item, currentEnd, clipLen, totalDur) => {
+    const idx = config.promos.findIndex((p) => p.id === item.id);
+    const nextStart = Number(Math.max(0, currentEnd).toFixed(1));
+    const targetLen = Math.max(3, Number(clipLen) || 10);
+    const nextEnd =
+      totalDur > 0
+        ? Number(Math.min(totalDur, nextStart + targetLen).toFixed(1))
+        : Number((nextStart + targetLen).toFixed(1));
+    const newId = `promo_strip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const nextStrip = {
+      ...structuredClone(item),
+      id: newId,
+      title: nextStripTitle(item.title, config.promos),
+      trimStartSec: nextStart,
+      trimEndSec: nextEnd > nextStart + 0.5 ? nextEnd : 0,
+    };
+    const nextList = [...config.promos];
+    nextList.splice(idx >= 0 ? idx + 1 : 0, 0, nextStrip);
+    onChange({ ...config, promos: nextList });
+    setEditingTrimId(newId);
+    showMsg(
+      `Nueva tira "${nextStrip.title}" creada (${formatSecShort(nextStart)} → ${formatSecShort(nextEnd)}) sin duplicar espacio.`
+    );
+  };
+
+  const splitVideoAtPlayhead = (item, cutTime, curStart, curEnd) => {
+    const idx = config.promos.findIndex((p) => p.id === item.id);
+    if (idx < 0) return;
+    const newId = `promo_strip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const firstStrip = {
+      ...item,
+      trimStartSec: Number(curStart.toFixed(1)),
+      trimEndSec: Number(cutTime.toFixed(1)),
+    };
+    const secondStrip = {
+      ...structuredClone(item),
+      id: newId,
+      title: nextStripTitle(item.title, config.promos),
+      trimStartSec: Number(cutTime.toFixed(1)),
+      trimEndSec: curEnd > cutTime + 0.5 ? Number(curEnd.toFixed(1)) : 0,
+    };
+    const nextList = [...config.promos];
+    nextList[idx] = firstStrip;
+    nextList.splice(idx + 1, 0, secondStrip);
+    onChange({ ...config, promos: nextList });
+    setEditingTrimId(newId);
+    showMsg(
+      `Video dividido en ${formatSecShort(cutTime)}: se creó "${secondStrip.title}" lista para ajustar.`
+    );
+  };
+
   const deletePromo = async (item) => {
-    if (item.mediaId) {
+    const remainingPromos = config.promos.filter((p) => p.id !== item.id);
+    // CRITICAL: Only delete underlying local file if NO other duplicated strip or media still references it!
+    const mediaIdStillUsed =
+      item.mediaId &&
+      (remainingPromos.some((p) => p.mediaId === item.mediaId) ||
+        (config.channels || []).some((c) => c.mediaId === item.mediaId) ||
+        (config.galleryItems || []).some((g) => g.mediaId === item.mediaId) ||
+        (config.sideOverlayItems || []).some((s) => s.mediaId === item.mediaId));
+
+    const nativePathStillUsed =
+      item.localNativePath &&
+      (remainingPromos.some((p) => p.localNativePath === item.localNativePath) ||
+        (config.galleryItems || []).some((g) => g.localNativePath === item.localNativePath) ||
+        (config.sideOverlayItems || []).some((s) => s.localNativePath === item.localNativePath));
+
+    if (item.mediaId && !mediaIdStillUsed) {
       await deleteMediaFile(item.mediaId).catch(() => {});
     }
-    if (item.localNativePath) {
+    if (item.localNativePath && !nativePathStillUsed) {
       deleteNativeMediaIfAny(item.localNativePath);
+    }
+    if (editingTrimId === item.id) {
+      setEditingTrimId('');
     }
     onChange({
       ...config,
-      promos: config.promos.filter((p) => p.id !== item.id),
+      promos: remainingPromos,
     });
     refreshStorage();
   };
@@ -864,118 +973,216 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
       </div>
 
       {/* Promo Playlist */}
-      <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Lista de reproducción promocional ({config.promos.length})
-        </p>
-        <div className="space-y-2 max-h-[250px] overflow-y-auto pr-1">
-          {config.promos.map((item, idx) => (
-            <div
-              key={item.id}
-              className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 ${
-                item.enabled === false
-                  ? 'border-white/5 bg-white/[0.02] opacity-55'
-                  : 'border-white/10 bg-white/[0.04]'
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-black/40 border border-white/10">
-                  {item.kind === 'video' ? (
-                    <Film className="h-4 w-4 text-violet-300" />
-                  ) : item.kind === 'image' ? (
-                    <ImageIcon className="h-4 w-4 text-emerald-300" />
-                  ) : (
-                    <Sparkles className="h-4 w-4 text-cyan-300" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <p className="truncate text-sm font-semibold text-white">
-                      {item.title || 'Promoción'}
-                    </p>
-                    {(item.kind === 'video' || item.kind === 'image') &&
-                      (isPromoSavedLocally(item) ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                          <CheckCircle2 className="h-2.5 w-2.5" />
-                          <span>
-                            En sistema{item.localSizeBytes ? ` · ${formatBytes(item.localSizeBytes)}` : ''}
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                          <span>URL remota</span>
-                        </span>
-                      ))}
-                  </div>
-                  <p className="truncate text-[11px] text-slate-400">
-                    {item.kind === 'video'
-                      ? `Video ${isPromoSavedLocally(item) ? 'guardado local' : 'remoto'} · Ajuste: ${item.fit === 'contain' ? 'Completo' : 'Llenar'}`
-                      : item.kind === 'image'
-                        ? `Imagen ${isPromoSavedLocally(item) ? 'guardada local' : 'remota'} · ${item.durationSec || 10}s`
-                        : `Tarjeta QR (${item.highlight || 'Promo'}) · ${item.durationSec || 10}s`}
-                  </p>
-                </div>
-              </div>
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Lista de reproducción promocional ({config.promos.length})
+          </p>
+          <span className="text-[11px] text-cyan-300/85">
+            Usa <strong>Recortar / Tiempo</strong> en cualquier video para cortar segmentos y crear varias tiras
+          </span>
+        </div>
+        <div className="space-y-2.5">
+          {config.promos.map((item, idx) => {
+            const hasTrim =
+              item.kind === 'video' &&
+              (Number(item.trimStartSec) > 0 || Number(item.trimEndSec) > 0);
+            const hasCustomDur =
+              item.kind === 'video' && Boolean(item.customDurationEnabled) && Number(item.durationSec) >= 2;
+            const isEditingTrim = editingTrimId === item.id;
 
-              <div className="flex items-center gap-1 shrink-0">
-                {(item.kind === 'video' || item.kind === 'image') &&
-                  item.url &&
-                  !isPromoSavedLocally(item) && (
+            return (
+              <div
+                key={item.id}
+                className={`rounded-xl border px-3.5 py-2.5 transition ${
+                  isEditingTrim
+                    ? 'border-cyan-400/60 bg-cyan-500/[0.06]'
+                    : item.enabled === false
+                      ? 'border-white/5 bg-white/[0.02] opacity-55'
+                      : 'border-white/10 bg-white/[0.04]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-black/40 border border-white/10">
+                      {item.kind === 'video' ? (
+                        <Film className="h-4 w-4 text-violet-300" />
+                      ) : item.kind === 'image' ? (
+                        <ImageIcon className="h-4 w-4 text-emerald-300" />
+                      ) : (
+                        <Sparkles className="h-4 w-4 text-cyan-300" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <p className="truncate text-sm font-semibold text-white">
+                          {item.title || 'Promoción'}
+                        </p>
+                        {(item.kind === 'video' || item.kind === 'image') &&
+                          (isPromoSavedLocally(item) ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                              <CheckCircle2 className="h-2.5 w-2.5" />
+                              <span>
+                                En sistema{item.localSizeBytes ? ` · ${formatBytes(item.localSizeBytes)}` : ''}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                              <span>URL remota</span>
+                            </span>
+                          ))}
+                        {hasTrim && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-violet-500/20 border border-violet-400/40 px-2 py-0.5 text-[10px] font-mono font-bold text-violet-200">
+                            <Scissors className="h-2.5 w-2.5" />
+                            <span>
+                              {formatSecShort(item.trimStartSec || 0)} –{' '}
+                              {Number(item.trimEndSec) > 0
+                                ? formatSecShort(item.trimEndSec)
+                                : 'Fin'}
+                            </span>
+                          </span>
+                        )}
+                        {hasCustomDur && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-[10px] font-mono font-bold text-amber-200">
+                            <Clock className="h-2.5 w-2.5" />
+                            <span>{item.durationSec}s</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-[11px] text-slate-400">
+                        {item.kind === 'video'
+                          ? `Video ${isPromoSavedLocally(item) ? 'guardado local' : 'remoto'} · Ajuste: ${item.fit === 'contain' ? 'Completo' : 'Llenar'}`
+                          : item.kind === 'image'
+                            ? `Imagen ${isPromoSavedLocally(item) ? 'guardada local' : 'remota'} · ${item.durationSec || 10}s`
+                            : `Tarjeta QR (${item.highlight || 'Promo'}) · ${item.durationSec || 10}s`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1 shrink-0">
+                    {(item.kind === 'video' || item.kind === 'image') &&
+                      item.url &&
+                      !isPromoSavedLocally(item) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleSaveSinglePromoLocal(item)}
+                          title="Descargar y guardar permanentemente en el sistema"
+                          className="inline-flex items-center gap-1 rounded-lg bg-cyan-400/20 border border-cyan-400/40 px-2.5 py-1.5 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/30 disabled:opacity-50"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>{downloadingPromoId === item.id ? 'Bajando...' : 'Guardar'}</span>
+                        </button>
+                      )}
+
+                    {item.kind === 'video' ? (
+                      <button
+                        type="button"
+                        onClick={() => setEditingTrimId(isEditingTrim ? '' : item.id)}
+                        title="Recortar video, cambiar su duración o crear varias tiras promocionales"
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${
+                          isEditingTrim
+                            ? 'border-cyan-300 bg-cyan-400 text-slate-950'
+                            : 'border-violet-400/40 bg-violet-500/20 text-violet-100 hover:bg-violet-500/30'
+                        }`}
+                      >
+                        <Scissors className="h-3 w-3" />
+                        <span>{isEditingTrim ? 'Cerrar corte' : 'Recortar / Tiempo'}</span>
+                      </button>
+                    ) : (
+                      <div
+                        className="inline-flex items-center gap-1 rounded-lg bg-black/40 border border-white/10 px-1.5 py-1"
+                        title="Duración en segundos"
+                      >
+                        <Clock className="h-3 w-3 text-slate-400" />
+                        <input
+                          type="number"
+                          min={3}
+                          max={180}
+                          value={Number(item.durationSec) || 10}
+                          onChange={(e) =>
+                            updatePromoFields(item.id, {
+                              durationSec: Math.max(3, Math.min(180, Number(e.target.value) || 10)),
+                            })
+                          }
+                          className="w-10 bg-transparent text-center font-mono text-[10px] font-bold text-white outline-none"
+                        />
+                        <span className="text-[9px] text-slate-400">s</span>
+                      </div>
+                    )}
+
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() => handleSaveSinglePromoLocal(item)}
-                      title="Descargar y guardar permanentemente en el sistema"
-                      className="inline-flex items-center gap-1 rounded-lg bg-cyan-400/20 border border-cyan-400/40 px-2.5 py-1.5 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/30 disabled:opacity-50"
+                      onClick={() => duplicatePromoStrip(item)}
+                      title="Duplicar para crear otra tira promocional"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-white/8 px-2 text-[10px] font-semibold text-cyan-200 hover:bg-white/15 transition"
                     >
-                      <Download className="h-3 w-3" />
-                      <span>{downloadingPromoId === item.id ? 'Bajando...' : 'Guardar'}</span>
+                      <Copy className="h-3 w-3" />
+                      <span className="hidden sm:inline">Duplicar</span>
                     </button>
-                  )}
-                {(item.kind === 'video' || item.kind === 'image') && (
-                  <button
-                    type="button"
-                    onClick={() => toggleFit(item.id)}
-                    title="Alternar ajuste Llenar / Completo"
-                    className="rounded-lg bg-white/8 px-2 py-1.5 text-[10px] font-semibold text-slate-200 hover:bg-white/15"
-                  >
-                    {item.fit === 'contain' ? 'Completo' : 'Llenar'}
-                  </button>
+
+                    {(item.kind === 'video' || item.kind === 'image') && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFit(item.id)}
+                        title="Alternar ajuste Llenar / Completo"
+                        className="rounded-lg bg-white/8 px-2 py-1.5 text-[10px] font-semibold text-slate-200 hover:bg-white/15"
+                      >
+                        {item.fit === 'contain' ? 'Completo' : 'Llenar'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleEnabled(item.id)}
+                      title={item.enabled === false ? 'Activar' : 'Ocultar'}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 text-slate-200 hover:bg-white/15"
+                    >
+                      {item.enabled === false ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5 text-cyan-300" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => movePromo(idx, -1)}
+                      disabled={idx === 0}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 text-slate-300 hover:bg-white/15 disabled:opacity-30"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => movePromo(idx, 1)}
+                      disabled={idx === config.promos.length - 1}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 text-slate-300 hover:bg-white/15 disabled:opacity-30"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deletePromo(item)}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/30"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Inline Integrated Video Trim & Strip Splitter Studio */}
+                {isEditingTrim && item.kind === 'video' && (
+                  <VideoTrimStripEditor
+                    item={item}
+                    onUpdateItem={updatePromoFields}
+                    onDuplicateStrip={duplicatePromoStrip}
+                    onDuplicateNextSegment={duplicateNextVideoSegment}
+                    onSplitAtTime={splitVideoAtPlayhead}
+                    onClose={() => setEditingTrimId('')}
+                  />
                 )}
-                <button
-                  type="button"
-                  onClick={() => toggleEnabled(item.id)}
-                  title={item.enabled === false ? 'Activar' : 'Ocultar'}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 text-slate-200 hover:bg-white/15"
-                >
-                  {item.enabled === false ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5 text-cyan-300" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => movePromo(idx, -1)}
-                  disabled={idx === 0}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 text-slate-300 hover:bg-white/15 disabled:opacity-30"
-                >
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => movePromo(idx, 1)}
-                  disabled={idx === config.promos.length - 1}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 text-slate-300 hover:bg-white/15 disabled:opacity-30"
-                >
-                  <ArrowDown className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => deletePromo(item)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/30"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

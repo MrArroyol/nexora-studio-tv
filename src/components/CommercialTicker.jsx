@@ -19,10 +19,15 @@ export default React.memo(function CommercialTicker({
   interludeIntervalSec = 30,
   interludeDurationSec = 10,
   interludeSource = 'both',
+  interludeShowTitle = true,
+  interludeSize = 'md',
+  interludePosition = 'ticker',
+  interludeSwapAudio = false,
   promos = [],
   galleryItems = [],
   manualTriggerNonce = 0,
   onManualTriggerInterlude,
+  onAudioTakeoverChange,
 }) {
   const [interludeActive, setInterludeActive] = useState(false);
 
@@ -43,18 +48,23 @@ export default React.memo(function CommercialTicker({
 
   return (
     <div className="relative w-full shrink-0">
-      {/* Creative Miniature Interlude Stage anchored directly above/from the ticker */}
+      {/* Creative Interlude Stage (anchored above ticker OR center of TV screen) */}
       <TickerInterludeOverlay
         enabled={interludeEnabled}
         designId={interludeDesign}
         intervalSec={interludeIntervalSec}
         durationSec={interludeDurationSec}
         sourceMode={interludeSource}
+        showTitle={interludeShowTitle}
+        size={interludeSize}
+        position={interludePosition}
+        swapAudio={interludeSwapAudio}
         promos={promos}
         galleryItems={galleryItems}
         businessName={businessName}
         manualTriggerNonce={manualTriggerNonce}
         onActiveChange={setInterludeActive}
+        onAudioTakeoverChange={onAudioTakeoverChange}
       />
 
       {/* Main Ticker Bar */}

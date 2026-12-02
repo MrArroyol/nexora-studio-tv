@@ -228,12 +228,14 @@ export default React.memo(function EntertainmentPlayer({
     let retryTimeout = null;
 
     const tryPlay = () => {
-      videoEl.muted = muted;
+      videoEl.muted = latestMutedRef.current;
       const p = videoEl.play();
       if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          videoEl.muted = true;
-          videoEl.play().catch(() => {});
+        p.catch((err) => {
+          if (err?.name === 'NotAllowedError' && !videoEl.muted) {
+            videoEl.muted = true;
+            videoEl.play().catch(() => {});
+          }
         });
       }
     };

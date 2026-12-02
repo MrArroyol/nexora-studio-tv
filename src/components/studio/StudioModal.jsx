@@ -30,6 +30,8 @@ import {
   STREAM_QUALITY_OPTIONS,
   TICKER_FONT_OPTIONS,
   TICKER_INTERLUDE_DESIGNS,
+  TICKER_INTERLUDE_POSITION_OPTIONS,
+  TICKER_INTERLUDE_SIZE_OPTIONS,
   TRANSPARENT_IMAGE_ACCEPT,
   USB_FOLDER_PRESETS,
   WALLPAPER_PRESETS,
@@ -883,7 +885,7 @@ export default function StudioModal({
                         }
                         className="h-4 w-4 accent-cyan-400"
                       />
-                      <span>Activar interludios aleatorios en miniatura</span>
+                      <span>Activar interludios aleatorios</span>
                     </label>
 
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-200 cursor-pointer">
@@ -897,6 +899,90 @@ export default function StudioModal({
                       />
                       <span>Mostrar cintillo en modo “Solo TV”</span>
                     </label>
+
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-cyan-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.tickerInterludeShowTitle !== false}
+                        onChange={(e) =>
+                          onChange({ ...config, tickerInterludeShowTitle: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      <span>Mostrar título y etiqueta de la imagen / video</span>
+                    </label>
+                  </div>
+
+                  {/* Presentation Position, Size & TV-to-Promo Audio Takeover */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                        Posición donde aparece la promo
+                      </p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {TICKER_INTERLUDE_POSITION_OPTIONS.map((pos) => (
+                          <button
+                            key={pos.id}
+                            type="button"
+                            onClick={() =>
+                              onChange({ ...config, tickerInterludePosition: pos.id })
+                            }
+                            className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                              (config.tickerInterludePosition || 'ticker') === pos.id
+                                ? 'border-cyan-400 bg-cyan-400/20 text-white'
+                                : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                            }`}
+                          >
+                            <p className="text-xs font-bold">{pos.label}</p>
+                            <p className="text-[10px] text-slate-300/80 leading-snug mt-0.5">
+                              {pos.desc}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                        Tamaño de la presentación
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        {TICKER_INTERLUDE_SIZE_OPTIONS.map((szOpt) => (
+                          <button
+                            key={szOpt.id}
+                            type="button"
+                            onClick={() =>
+                              onChange({ ...config, tickerInterludeSize: szOpt.id })
+                            }
+                            className={`rounded-xl border px-2 py-2 text-center transition ${
+                              (config.tickerInterludeSize || 'md') === szOpt.id
+                                ? 'border-emerald-400 bg-emerald-400 text-slate-950 font-extrabold'
+                                : 'border-white/10 bg-white/8 text-slate-200 hover:bg-white/15 font-bold'
+                            }`}
+                          >
+                            <p className="text-[11px]">{szOpt.label}</p>
+                          </button>
+                        ))}
+                      </div>
+                      <label className="flex items-start gap-2.5 rounded-xl bg-amber-400/10 border border-amber-400/30 p-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(config.tickerInterludeSwapAudio)}
+                          onChange={(e) =>
+                            onChange({ ...config, tickerInterludeSwapAudio: e.target.checked })
+                          }
+                          className="mt-0.5 h-4 w-4 accent-amber-400"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-amber-200">
+                            Silenciar audio de la TV y reproducir audio del anuncio
+                          </p>
+                          <p className="text-[10px] text-slate-300/85 leading-snug">
+                            Cuando entra un video promocional en el interludio, apaga momentáneamente la TV y suena el anuncio; al salir devuelve el sonido a la TV automáticamente.
+                          </p>
+                        </div>
+                      </label>
+                    </div>
                   </div>
 
                   {/* Timer, Interlude Duration, Source & Scope Controls */}

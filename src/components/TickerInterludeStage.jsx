@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Film, Image as ImageIcon, Play, Sparkles, Tv, X } from 'lucide-react';
+import { Film, Image as ImageIcon, Play, Sparkles, Tv, Volume2, X } from 'lucide-react';
 import { resolveLocalPromoSource } from '../lib/promoOptimizer';
 
 function flushVideo(el) {
@@ -13,40 +13,179 @@ function flushVideo(el) {
   }
 }
 
+const TICKER_SIZE_MAP = {
+  sm: {
+    cardW: 'w-[275px]',
+    dockW: 'w-[268px]',
+    polaroidW: 'w-[252px]',
+    ribbonW: 'w-[260px]',
+    mediaH: 'h-[154px]',
+    capsuleW: 'w-[380px] max-w-[92vw]',
+    capsuleMedia: 'h-[96px] w-[156px]',
+    capsulePureW: 'w-[290px] max-w-[90vw]',
+    capsulePureH: 'h-[164px]',
+    drawerMedia: 'h-[96px] w-[170px]',
+    drawerPureH: 'h-[160px]',
+  },
+  md: {
+    cardW: 'w-[360px] max-w-[90vw]',
+    dockW: 'w-[355px] max-w-[90vw]',
+    polaroidW: 'w-[335px] max-w-[90vw]',
+    ribbonW: 'w-[350px] max-w-[90vw]',
+    mediaH: 'h-[202px]',
+    capsuleW: 'w-[500px] max-w-[92vw]',
+    capsuleMedia: 'h-[126px] w-[220px]',
+    capsulePureW: 'w-[390px] max-w-[92vw]',
+    capsulePureH: 'h-[218px]',
+    drawerMedia: 'h-[128px] w-[228px]',
+    drawerPureH: 'h-[206px]',
+  },
+  lg: {
+    cardW: 'w-[480px] max-w-[90vw]',
+    dockW: 'w-[475px] max-w-[90vw]',
+    polaroidW: 'w-[445px] max-w-[90vw]',
+    ribbonW: 'w-[465px] max-w-[90vw]',
+    mediaH: 'h-[270px]',
+    capsuleW: 'w-[650px] max-w-[94vw]',
+    capsuleMedia: 'h-[170px] w-[300px]',
+    capsulePureW: 'w-[520px] max-w-[92vw]',
+    capsulePureH: 'h-[292px]',
+    drawerMedia: 'h-[166px] w-[296px]',
+    drawerPureH: 'h-[274px]',
+  },
+  xl: {
+    cardW: 'w-[630px] max-w-[92vw]',
+    dockW: 'w-[625px] max-w-[92vw]',
+    polaroidW: 'w-[580px] max-w-[92vw]',
+    ribbonW: 'w-[610px] max-w-[92vw]',
+    mediaH: 'h-[354px]',
+    capsuleW: 'w-[820px] max-w-[95vw]',
+    capsuleMedia: 'h-[222px] w-[392px]',
+    capsulePureW: 'w-[670px] max-w-[94vw]',
+    capsulePureH: 'h-[376px]',
+    drawerMedia: 'h-[214px] w-[380px]',
+    drawerPureH: 'h-[356px]',
+  },
+};
+
+const CENTER_SIZE_MAP = {
+  sm: 'w-[44vw] min-w-[320px] max-w-[520px]',
+  md: 'w-[58vw] min-w-[420px] max-w-[720px]',
+  lg: 'w-[74vw] min-w-[520px] max-w-[960px]',
+  xl: 'w-[88vw] min-w-[600px] max-w-[1180px]',
+};
+
 /**
- * RAM-safe miniature media renderer for ticker interludes.
- * Uses local system storage (0 Wi-Fi) and explicitly flushes hardware MediaCodec on unmount!
+ * RAM-safe media renderer for ticker/center interludes.
+ * Supports non-destructive video trimming (trimStartSec / trimEndSec), optional audio takeover,
+ * local system storage (0 Wi-Fi), and explicit hardware MediaCodec flush on unmount!
  */
-function InterludeMediaViewport({ item, resolvedUrl, className = '', transparentGallery = false }) {
+function InterludeMediaViewport({
+  item,
+  resolvedUrl,
+  className = '',
+  transparentGallery = false,
+  unmuted = false,
+}) {
   const videoRef = useRef(null);
+  const trimStart = Math.max(0, Number(item?.trimStartSec) || 0);
+  const trimEnd = Number(item?.trimEndSec) > trimStart ? Number(item.trimEndSec) : 0;
 
   useEffect(() => {
     const el = videoRef.current;
     if (!el || item?.mediaKind !== 'video' || !resolvedUrl) return undefined;
-    el.muted = true;
+
+    let seekedStart = false;
+    el.muted = !unmuted;
     el.preload = 'metadata';
     el.src = resolvedUrl;
     el.load();
-    el.play().catch(() => {});
+
+    const startPlay = () => {
+      el.muted = !unmuted;
+      if (trimStart > 0 && !seekedStart) {
+        seekedStart = true;
+        try {
+          el.currentTime = trimStart;
+        } catch {
+          // ignore seek error before metadata ready
+        }
+      }
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch((err) => {
+          // Autoplay policy fallback ONLY if browser explicitly blocked unmuted autoplay
+          if (err?.name === 'NotAllowedError' && !el.muted) {
+            el.muted = true;
+            el.play().catch(() => {});
+          }
+        });
+      }
+    };
+
+    const onLoadedMetadata = () => {
+      if (trimStart > 0) {
+        seekedStart = true;
+        try {
+          const safeStart =
+            Number.isFinite(el.duration) && el.duration > 0.5
+              ? Math.min(trimStart, Math.max(0, el.duration - 0.3))
+              : trimStart;
+          el.currentTime = safeStart;
+        } catch {
+          // ignore
+        }
+      }
+      startPlay();
+    };
+
+    el.addEventListener('loadedmetadata', onLoadedMetadata);
+    startPlay();
 
     return () => {
+      el.removeEventListener('loadedmetadata', onLoadedMetadata);
       flushVideo(el);
     };
-  }, [item?.mediaKind, resolvedUrl]);
+  }, [item?.mediaKind, resolvedUrl, trimStart]);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = !unmuted;
+    }
+  }, [unmuted]);
 
   if (!item) return null;
 
   if (item.mediaKind === 'video') {
+    const fitClass = item.fit === 'contain' ? 'object-contain' : 'object-cover';
     return (
       <div className={`relative overflow-hidden bg-black ${className}`}>
         <video
           ref={videoRef}
-          muted
+          muted={!unmuted}
           playsInline
-          loop
+          loop={trimEnd <= 0 && trimStart <= 0}
           disablePictureInPicture
           preload="metadata"
-          className="h-full w-full object-cover"
+          className={`h-full w-full ${fitClass}`}
+          onTimeUpdate={(e) => {
+            if (trimEnd > trimStart && e.currentTarget.currentTime >= trimEnd - 0.08) {
+              try {
+                e.currentTarget.currentTime = trimStart;
+                if (e.currentTarget.paused) e.currentTarget.play().catch(() => {});
+              } catch {
+                // ignore
+              }
+            }
+          }}
+          onEnded={(e) => {
+            try {
+              e.currentTarget.currentTime = trimStart;
+              e.currentTarget.play().catch(() => {});
+            } catch {
+              // ignore
+            }
+          }}
         />
       </div>
     );
@@ -54,6 +193,7 @@ function InterludeMediaViewport({ item, resolvedUrl, className = '', transparent
 
   if (item.mediaKind === 'image') {
     const isGallery = item.origin === 'gallery';
+    const fitClass = isGallery || item.fit === 'contain' ? 'object-contain p-1.5' : 'object-cover';
     return (
       <div
         className={`relative flex items-center justify-center overflow-hidden ${
@@ -65,19 +205,17 @@ function InterludeMediaViewport({ item, resolvedUrl, className = '', transparent
             src={resolvedUrl}
             alt={item.title || 'Destacado'}
             decoding="async"
-            className={`h-full w-full ${
-              isGallery ? 'object-contain p-1.5' : 'object-cover'
-            }`}
+            className={`h-full w-full ${fitClass}`}
           />
         ) : null}
       </div>
     );
   }
 
-  // Built-in Promo Card rendered cleanly in miniature broadcast form
+  // Built-in Promo Card rendered cleanly in broadcast form
   return (
     <div
-      className={`relative flex flex-col justify-center overflow-hidden p-3 text-left ${className}`}
+      className={`relative flex flex-col justify-center overflow-hidden p-4 text-left ${className}`}
       style={{
         background:
           item.gradient ||
@@ -86,17 +224,17 @@ function InterludeMediaViewport({ item, resolvedUrl, className = '', transparent
     >
       {item.highlight && (
         <p
-          className="text-2xl font-black leading-none tracking-tight"
+          className="text-3xl font-black leading-none tracking-tight"
           style={{ color: 'var(--nexora-accent)' }}
         >
           {item.highlight}
         </p>
       )}
-      <p className="mt-1 line-clamp-2 text-xs font-extrabold text-white leading-snug">
+      <p className="mt-1.5 line-clamp-2 text-sm font-extrabold text-white leading-snug">
         {item.title || 'Promoción Especial'}
       </p>
       {item.subtitle && (
-        <p className="mt-0.5 line-clamp-1 text-[10px] text-slate-200/80">
+        <p className="mt-1 line-clamp-2 text-xs text-slate-200/80">
           {item.subtitle}
         </p>
       )}
@@ -105,9 +243,13 @@ function InterludeMediaViewport({ item, resolvedUrl, className = '', transparent
 }
 
 /**
- * Live Ticker Interlude Scheduler + 6 Creative Broadcast Designs.
- * Anchored directly inside CommercialTicker so every design physically rises,
- * expands, sweeps, or blooms from the ticker itself!
+ * Live Ticker Interlude Scheduler + 6 Creative Broadcast Designs + Center Showcase Mode.
+ * Supports:
+ * - Toggle title/caption ON or OFF (clean pure media when OFF)
+ * - 4 selectable sizes (sm, md, lg, xl)
+ * - Position: above ticker OR center of the TV screen
+ * - Audio takeover: mutes live TV & plays promo video audio, then restores TV audio on exit
+ * - Respects per-video trim range (trimStartSec..trimEndSec) and per-video custom duration
  */
 export function TickerInterludeOverlay({
   enabled = true,
@@ -115,17 +257,24 @@ export function TickerInterludeOverlay({
   intervalSec = 30,
   durationSec = 10,
   sourceMode = 'both',
+  showTitle = true,
+  size = 'md',
+  position = 'ticker',
+  swapAudio = false,
   promos = [],
   galleryItems = [],
   businessName = 'NEXORA',
   manualTriggerNonce = 0,
   onActiveChange,
+  onAudioTakeoverChange,
 }) {
   const [activeSlot, setActiveSlot] = useState(null); // { item, url, nonce, durationMs }
   const lastPickedIdRef = useRef('');
   const hideTimerRef = useRef(null);
   const onActiveChangeRef = useRef(onActiveChange);
   onActiveChangeRef.current = onActiveChange;
+  const onAudioTakeoverRef = useRef(onAudioTakeoverChange);
+  onAudioTakeoverRef.current = onAudioTakeoverChange;
 
   // Build eligible randomized media pool from Promos + Gallery
   const mediaPool = useMemo(() => {
@@ -164,6 +313,7 @@ export function TickerInterludeOverlay({
     }
     setActiveSlot(null);
     onActiveChangeRef.current?.(false);
+    onAudioTakeoverRef.current?.(false);
   }, []);
 
   const triggerInterlude = useCallback(async () => {
@@ -184,9 +334,22 @@ export function TickerInterludeOverlay({
       if (!resolvedUrl) return;
     }
 
-    const durMs = Math.max(4, Math.min(45, Number(durationSec) || 10)) * 1000;
+    // Respect per-video custom duration or trimmed clip duration when explicitly set!
+    let targetSec = Math.max(4, Math.min(120, Number(durationSec) || 10));
+    if (picked.mediaKind === 'video') {
+      const trimStart = Math.max(0, Number(picked.trimStartSec) || 0);
+      const trimEnd = Number(picked.trimEndSec) > trimStart ? Number(picked.trimEndSec) : 0;
+      if (picked.customDurationEnabled && Number(picked.durationSec) >= 2) {
+        targetSec = Math.max(2, Math.min(180, Number(picked.durationSec)));
+      } else if (trimEnd > trimStart) {
+        targetSec = Math.max(2, Math.min(180, Number((trimEnd - trimStart).toFixed(1))));
+      }
+    }
+
+    const durMs = Math.round(targetSec * 1000);
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
 
+    const wantsAudioSwap = Boolean(swapAudio && picked.mediaKind === 'video');
     setActiveSlot({
       item: picked,
       url: resolvedUrl,
@@ -194,13 +357,21 @@ export function TickerInterludeOverlay({
       durationMs: durMs,
     });
     onActiveChangeRef.current?.(true);
+    onAudioTakeoverRef.current?.(wantsAudioSwap);
 
     hideTimerRef.current = setTimeout(() => {
       setActiveSlot(null);
       onActiveChangeRef.current?.(false);
+      onAudioTakeoverRef.current?.(false);
       hideTimerRef.current = null;
     }, durMs);
-  }, [mediaPool, durationSec]);
+  }, [mediaPool, durationSec, swapAudio]);
+
+  // Keep live audio takeover synchronized if user toggles swapAudio while an interlude is visible
+  useEffect(() => {
+    const shouldTake = Boolean(activeSlot && swapAudio && activeSlot.item?.mediaKind === 'video');
+    onAudioTakeoverRef.current?.(shouldTake);
+  }, [activeSlot, swapAudio]);
 
   // Periodic timer scheduling: waits `intervalSec` AFTER each interlude finishes!
   useEffect(() => {
@@ -227,18 +398,23 @@ export function TickerInterludeOverlay({
     }
   }, [manualTriggerNonce, triggerInterlude]);
 
-  // Cleanup timer on unmount
+  // Guaranteed cleanup of timers & TV audio restoration on unmount
   useEffect(() => {
     return () => {
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      onAudioTakeoverRef.current?.(false);
     };
   }, []);
 
   if (!activeSlot) return null;
 
   const { item, url, nonce, durationMs } = activeSlot;
-  const durationSecCss = Math.max(4, Math.round(durationMs / 1000));
+  const durationSecCss = Math.max(2, durationMs / 1000);
   const isVideo = item.mediaKind === 'video';
+  const playPromoAudio = Boolean(swapAudio && isVideo);
+  const sz = TICKER_SIZE_MAP[size] || TICKER_SIZE_MAP.md;
+  const centerSizeClass = CENTER_SIZE_MAP[size] || CENTER_SIZE_MAP.md;
+  const showMeta = showTitle !== false;
 
   const ProgressStrip = (
     <div className="h-1 w-full bg-white/10 overflow-hidden">
@@ -253,40 +429,215 @@ export function TickerInterludeOverlay({
     </div>
   );
 
+  const AudioActiveChip = playPromoAudio ? (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-400/20 border border-emerald-400/45 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-200">
+      <Volume2 className="h-2.5 w-2.5" />
+      <span>Audio Promo</span>
+    </span>
+  ) : null;
+
+  const SubtleCornerCloseBtn = (
+    <button
+      type="button"
+      onClick={dismiss}
+      title="Cerrar interludio"
+      className="absolute top-2 right-2 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white/75 opacity-60 hover:opacity-100 hover:bg-black/80 hover:text-white transition"
+    >
+      <X className="h-3.5 w-3.5" />
+    </button>
+  );
+
+  // ============================================================================
+  // CENTER-OF-SCREEN SHOWCASE MODE (works with all 6 design aesthetics + sizes + clean/titled!)
+  // ============================================================================
+  if (position === 'center') {
+    const isPolaroid = designId === 'polaroid-float';
+    const isRibbon = designId === 'split-ribbon';
+    const isAccentFrame = designId === 'dock-spotlight' || designId === 'orbit-capsule';
+    const isTransparentGallery = item.origin === 'gallery';
+
+    return (
+      <div
+        key={nonce}
+        data-interlude-design={designId}
+        data-interlude-position="center"
+        data-interlude-size={size}
+        data-interlude-show-title={String(showMeta)}
+        data-interlude-audio-swap={String(playPromoAudio)}
+        className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-black/45 p-6"
+      >
+        <div
+          className={`interlude-anim-center pointer-events-auto relative overflow-hidden shadow-2xl shadow-black/90 ${centerSizeClass} ${
+            isPolaroid
+              ? isTransparentGallery
+                ? 'rounded-3xl bg-slate-950/85 border border-white/25 p-2.5'
+                : 'rounded-3xl bg-white/95 text-slate-950 p-2.5'
+              : isRibbon
+                ? 'flex rounded-3xl bg-slate-950/95 border border-white/18'
+                : isAccentFrame
+                  ? 'rounded-3xl bg-slate-950/95 border-2'
+                  : 'rounded-3xl nexora-glass border border-white/18'
+          }`}
+          style={isAccentFrame ? { borderColor: 'var(--nexora-accent)' } : undefined}
+        >
+          {isRibbon && (
+            <div className="w-2.5 shrink-0" style={{ backgroundColor: 'var(--nexora-accent)' }} />
+          )}
+
+          <div className="relative flex-1 min-w-0">
+            {showMeta && !isPolaroid && (
+              <div
+                className={`flex items-center justify-between gap-2 px-4 py-2 border-b ${
+                  designId === 'dock-spotlight'
+                    ? 'text-slate-950 border-black/10'
+                    : 'bg-black/60 text-white border-white/10'
+                }`}
+                style={
+                  designId === 'dock-spotlight'
+                    ? { backgroundColor: 'var(--nexora-accent)' }
+                    : undefined
+                }
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor:
+                        designId === 'dock-spotlight' ? '#020617' : 'var(--nexora-accent)',
+                    }}
+                  />
+                  <span className="truncate text-xs font-black uppercase tracking-widest">
+                    {item.badgeLabel}
+                  </span>
+                  {AudioActiveChip}
+                </div>
+                <button
+                  type="button"
+                  onClick={dismiss}
+                  title="Cerrar interludio"
+                  className={
+                    designId === 'dock-spotlight'
+                      ? 'text-slate-950/75 hover:text-slate-950'
+                      : 'text-slate-300 hover:text-white'
+                  }
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            <div className={`relative ${isPolaroid ? 'overflow-hidden rounded-2xl' : ''}`}>
+              <InterludeMediaViewport
+                item={item}
+                resolvedUrl={url}
+                transparentGallery={isPolaroid}
+                unmuted={playPromoAudio}
+                className="aspect-video max-h-[68vh] w-full"
+              />
+              {(!showMeta || isPolaroid) && SubtleCornerCloseBtn}
+              {showMeta && isPolaroid && (
+                <div className="absolute top-3 left-3 flex items-center gap-2">
+                  <span
+                    className="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-950 shadow"
+                    style={{ backgroundColor: 'var(--nexora-accent)' }}
+                  >
+                    {item.badgeLabel}
+                  </span>
+                  {AudioActiveChip}
+                </div>
+              )}
+            </div>
+
+            {showMeta && (
+              <div
+                className={`flex items-center justify-between gap-3 px-4 py-2.5 ${
+                  isPolaroid && !isTransparentGallery
+                    ? 'bg-transparent text-slate-900'
+                    : 'bg-slate-950/92 text-white'
+                }`}
+              >
+                <p
+                  data-interlude-title
+                  className="truncate text-sm md:text-base font-extrabold"
+                >
+                  {item.title || businessName}
+                </p>
+                <span
+                  className={`shrink-0 text-[10px] font-bold uppercase tracking-wider ${
+                    isPolaroid && !isTransparentGallery ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  {isVideo ? 'Video Promo' : businessName}
+                </span>
+              </div>
+            )}
+
+            <div className={isPolaroid ? 'mt-1 rounded-full overflow-hidden' : ''}>
+              {ProgressStrip}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // ANCHORED ABOVE TICKER — 6 CREATIVE DESIGNS (scaled by `size`, respects `showTitle`)
+  // ============================================================================
+
   // DESIGN 1: Emergente Noticiero (rises vertically out of the right side of the ticker)
   if (designId === 'broadcast-riser') {
     return (
       <div
         key={nonce}
         data-interlude-design="broadcast-riser"
-        className="interlude-anim-riser pointer-events-auto absolute bottom-full right-3 z-30 mb-2 w-[275px] overflow-hidden rounded-2xl nexora-glass shadow-2xl shadow-black/80 border border-white/18"
+        data-interlude-position="ticker"
+        data-interlude-size={size}
+        data-interlude-show-title={String(showMeta)}
+        data-interlude-audio-swap={String(playPromoAudio)}
+        className={`interlude-anim-riser pointer-events-auto absolute bottom-full right-3 z-30 mb-2 ${sz.cardW} overflow-hidden rounded-2xl nexora-glass shadow-2xl shadow-black/80 border border-white/18`}
       >
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-black/55 border-b border-white/10">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className="h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: 'var(--nexora-accent)' }}
-            />
-            <span className="truncate text-[10px] font-extrabold uppercase tracking-widest text-white">
-              {item.badgeLabel}
+        {showMeta && (
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-black/55 border-b border-white/10">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: 'var(--nexora-accent)' }}
+              />
+              <span className="truncate text-[10px] font-extrabold uppercase tracking-widest text-white">
+                {item.badgeLabel}
+              </span>
+              {AudioActiveChip}
+            </div>
+            <button
+              type="button"
+              onClick={dismiss}
+              title="Cerrar interludio"
+              className="text-slate-400 hover:text-white transition"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+        <div className="relative">
+          <InterludeMediaViewport
+            item={item}
+            resolvedUrl={url}
+            unmuted={playPromoAudio}
+            className={`${sz.mediaH} w-full`}
+          />
+          {!showMeta && SubtleCornerCloseBtn}
+        </div>
+        {showMeta && (
+          <div className="flex items-center justify-between gap-2 bg-slate-950/90 px-3 py-1.5">
+            <p data-interlude-title className="truncate text-xs font-bold text-white">
+              {item.title || businessName}
+            </p>
+            <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+              {isVideo ? 'Clip' : 'Destacado'}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={dismiss}
-            title="Cerrar interludio"
-            className="text-slate-400 hover:text-white transition"
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-        <InterludeMediaViewport item={item} resolvedUrl={url} className="h-[152px] w-full" />
-        <div className="flex items-center justify-between gap-2 bg-slate-950/90 px-3 py-1.5">
-          <p className="truncate text-[11px] font-bold text-white">{item.title || businessName}</p>
-          <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-            {isVideo ? 'Clip' : 'Destacado'}
-          </span>
-        </div>
+        )}
         {ProgressStrip}
       </div>
     );
@@ -298,22 +649,36 @@ export function TickerInterludeOverlay({
       <div
         key={nonce}
         data-interlude-design="dock-spotlight"
-        className="interlude-anim-spotlight pointer-events-auto absolute bottom-full left-0 z-30 mb-1.5 w-[268px] overflow-hidden rounded-2xl bg-slate-950/95 shadow-2xl shadow-black/85 border-2"
+        data-interlude-position="ticker"
+        data-interlude-size={size}
+        data-interlude-show-title={String(showMeta)}
+        data-interlude-audio-swap={String(playPromoAudio)}
+        className={`interlude-anim-spotlight pointer-events-auto absolute bottom-full left-0 z-30 mb-1.5 ${sz.dockW} overflow-hidden rounded-2xl bg-slate-950/95 shadow-2xl shadow-black/85 border-2`}
         style={{ borderColor: 'var(--nexora-accent)' }}
       >
-        <div
-          className="flex items-center justify-between px-3 py-1 text-[10px] font-black uppercase tracking-widest text-slate-950"
-          style={{ backgroundColor: 'var(--nexora-accent)' }}
-        >
-          <span className="inline-flex items-center gap-1 truncate">
-            <Sparkles className="h-3 w-3 shrink-0" />
-            <span>{businessName || 'DESTACADO'} · {item.badgeLabel}</span>
-          </span>
-          <button type="button" onClick={dismiss} className="text-slate-950/75 hover:text-slate-950">
-            <X className="h-3 w-3" />
-          </button>
+        {showMeta && (
+          <div
+            className="flex items-center justify-between gap-2 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-slate-950"
+            style={{ backgroundColor: 'var(--nexora-accent)' }}
+          >
+            <span data-interlude-title className="inline-flex items-center gap-1 truncate">
+              <Sparkles className="h-3 w-3 shrink-0" />
+              <span>{item.title || `${businessName} · ${item.badgeLabel}`}</span>
+            </span>
+            <button type="button" onClick={dismiss} className="text-slate-950/75 hover:text-slate-950 shrink-0">
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+        <div className="relative">
+          <InterludeMediaViewport
+            item={item}
+            resolvedUrl={url}
+            unmuted={playPromoAudio}
+            className={`${sz.mediaH} w-full`}
+          />
+          {!showMeta && SubtleCornerCloseBtn}
         </div>
-        <InterludeMediaViewport item={item} resolvedUrl={url} className="h-[150px] w-full" />
         {ProgressStrip}
       </div>
     );
@@ -325,45 +690,67 @@ export function TickerInterludeOverlay({
       <div
         key={nonce}
         data-interlude-design="cinema-drawer"
-        className="interlude-anim-drawer pointer-events-auto absolute bottom-full inset-x-0 z-30 mb-1.5 overflow-hidden rounded-2xl nexora-glass border border-white/15 shadow-2xl shadow-black/80"
+        data-interlude-position="ticker"
+        data-interlude-size={size}
+        data-interlude-show-title={String(showMeta)}
+        data-interlude-audio-swap={String(playPromoAudio)}
+        className={`interlude-anim-drawer pointer-events-auto absolute bottom-full ${
+          showMeta ? 'inset-x-0' : `right-0 ${sz.cardW}`
+        } z-30 mb-1.5 overflow-hidden rounded-2xl nexora-glass border border-white/15 shadow-2xl shadow-black/80`}
       >
-        <div className="flex items-center justify-between gap-3 p-2.5">
-          <div className="flex items-center gap-3 min-w-0 flex-1 pl-1">
-            <div
-              className="flex h-10 w-1.5 shrink-0 rounded-full"
-              style={{ backgroundColor: 'var(--nexora-accent)' }}
-            />
-            <div className="min-w-0">
-              <span
-                className="inline-block rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-slate-950"
+        {showMeta ? (
+          <div className="flex items-center justify-between gap-3 p-2.5">
+            <div className="flex items-center gap-3 min-w-0 flex-1 pl-1">
+              <div
+                className="flex h-12 w-1.5 shrink-0 rounded-full"
                 style={{ backgroundColor: 'var(--nexora-accent)' }}
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="inline-block rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-slate-950"
+                    style={{ backgroundColor: 'var(--nexora-accent)' }}
+                  >
+                    {item.badgeLabel}
+                  </span>
+                  {AudioActiveChip}
+                </div>
+                <p data-interlude-title className="mt-1 truncate text-sm md:text-base font-extrabold text-white">
+                  {item.title || businessName}
+                </p>
+                <p className="truncate text-[11px] text-slate-300/80">
+                  {item.subtitle || `${businessName} · Recomendación en pantalla`}
+                </p>
+              </div>
+            </div>
+            <div className="relative flex items-center gap-2 shrink-0">
+              <InterludeMediaViewport
+                item={item}
+                resolvedUrl={url}
+                unmuted={playPromoAudio}
+                className={`${sz.drawerMedia} rounded-xl border border-white/15`}
+              />
+              <button
+                type="button"
+                onClick={dismiss}
+                title="Cerrar"
+                className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white/80 hover:text-white"
               >
-                {item.badgeLabel}
-              </span>
-              <p className="mt-1 truncate text-sm font-extrabold text-white">
-                {item.title || businessName}
-              </p>
-              <p className="truncate text-[11px] text-slate-300/80">
-                {item.subtitle || `${businessName} · Recomendación en pantalla`}
-              </p>
+                <X className="h-3 w-3" />
+              </button>
             </div>
           </div>
-          <div className="relative flex items-center gap-2 shrink-0">
+        ) : (
+          <div className="relative">
             <InterludeMediaViewport
               item={item}
               resolvedUrl={url}
-              className="h-[92px] w-[166px] rounded-xl border border-white/15"
+              unmuted={playPromoAudio}
+              className={`${sz.drawerPureH} w-full`}
             />
-            <button
-              type="button"
-              onClick={dismiss}
-              title="Cerrar"
-              className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white/80 hover:text-white"
-            >
-              <X className="h-3 w-3" />
-            </button>
+            {SubtleCornerCloseBtn}
           </div>
-        </div>
+        )}
         {ProgressStrip}
       </div>
     );
@@ -376,9 +763,13 @@ export function TickerInterludeOverlay({
       <div
         key={nonce}
         data-interlude-design="polaroid-float"
-        className={`interlude-anim-polaroid pointer-events-auto absolute bottom-full right-6 z-30 mb-3 w-[250px] overflow-hidden rounded-2xl shadow-2xl shadow-black/80 ${
+        data-interlude-position="ticker"
+        data-interlude-size={size}
+        data-interlude-show-title={String(showMeta)}
+        data-interlude-audio-swap={String(playPromoAudio)}
+        className={`interlude-anim-polaroid pointer-events-auto absolute bottom-full right-6 z-30 mb-3 ${sz.polaroidW} overflow-hidden rounded-2xl shadow-2xl shadow-black/80 ${
           isTransparentGallery
-            ? 'bg-slate-950/70 border border-white/25 p-2'
+            ? 'bg-slate-950/75 border border-white/25 p-2'
             : 'bg-white/95 text-slate-950 p-2 pb-2.5'
         }`}
       >
@@ -387,114 +778,161 @@ export function TickerInterludeOverlay({
             item={item}
             resolvedUrl={url}
             transparentGallery
-            className="h-[155px] w-full rounded-xl"
+            unmuted={playPromoAudio}
+            className={`${sz.mediaH} w-full rounded-xl`}
           />
-          <span
-            className="absolute top-2 left-2 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-slate-950 shadow"
-            style={{ backgroundColor: 'var(--nexora-accent)' }}
-          >
-            {item.badgeLabel}
-          </span>
-          <button
-            type="button"
-            onClick={dismiss}
-            className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-black/65 text-white"
-          >
-            <X className="h-3 w-3" />
-          </button>
+          {showMeta && (
+            <span
+              className="absolute top-2 left-2 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-slate-950 shadow"
+              style={{ backgroundColor: 'var(--nexora-accent)' }}
+            >
+              {item.badgeLabel}
+            </span>
+          )}
+          {SubtleCornerCloseBtn}
         </div>
-        <div className="mt-2 flex items-center justify-between gap-2 px-1">
-          <p
-            className={`truncate text-xs font-extrabold ${
-              isTransparentGallery ? 'text-white' : 'text-slate-900'
-            }`}
-          >
-            {item.title || businessName}
-          </p>
-          <span
-            className={`text-[9px] font-bold uppercase ${
-              isTransparentGallery ? 'text-cyan-200' : 'text-slate-500'
-            }`}
-          >
-            {businessName}
-          </span>
-        </div>
+        {showMeta && (
+          <div className="mt-2 flex items-center justify-between gap-2 px-1">
+            <p
+              data-interlude-title
+              className={`truncate text-xs font-extrabold ${
+                isTransparentGallery ? 'text-white' : 'text-slate-900'
+              }`}
+            >
+              {item.title || businessName}
+            </p>
+            {playPromoAudio ? (
+              <Volume2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            ) : (
+              <span
+                className={`text-[9px] font-bold uppercase ${
+                  isTransparentGallery ? 'text-cyan-200' : 'text-slate-500'
+                }`}
+              >
+                {businessName}
+              </span>
+            )}
+          </div>
+        )}
         <div className="mt-1.5 rounded-full overflow-hidden">{ProgressStrip}</div>
       </div>
     );
   }
 
-  // DESIGN 5: Cinta Deportiva TV (sweeps in horizontally from right edge like ESPN/broadcast bug)
+  // DESIGN 5: Cinta Deportiva TV (sweeps in horizontally from right edge like broadcast bug)
   if (designId === 'split-ribbon') {
     return (
       <div
         key={nonce}
         data-interlude-design="split-ribbon"
-        className="interlude-anim-ribbon pointer-events-auto absolute bottom-full right-0 z-30 mb-2 flex w-[258px] overflow-hidden rounded-l-2xl bg-slate-950/95 border border-r-0 border-white/15 shadow-2xl shadow-black/85"
+        data-interlude-position="ticker"
+        data-interlude-size={size}
+        data-interlude-show-title={String(showMeta)}
+        data-interlude-audio-swap={String(playPromoAudio)}
+        className={`interlude-anim-ribbon pointer-events-auto absolute bottom-full right-0 z-30 mb-2 flex ${sz.ribbonW} overflow-hidden rounded-l-2xl bg-slate-950/95 border border-r-0 border-white/15 shadow-2xl shadow-black/85`}
       >
         <div className="w-2 shrink-0" style={{ backgroundColor: 'var(--nexora-accent)' }} />
         <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between px-3 py-1.5 bg-white/[0.05] border-b border-white/10">
-            <span
-              className="text-[10px] font-black uppercase tracking-[0.2em]"
-              style={{ color: 'var(--nexora-accent)' }}
-            >
-              FLASH · {item.badgeLabel}
-            </span>
-            <button type="button" onClick={dismiss} className="text-slate-400 hover:text-white">
-              <X className="h-3 w-3" />
-            </button>
+          {showMeta && (
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-white/[0.05] border-b border-white/10">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="truncate text-[10px] font-black uppercase tracking-[0.18em]"
+                  style={{ color: 'var(--nexora-accent)' }}
+                >
+                  FLASH · {item.badgeLabel}
+                </span>
+                {AudioActiveChip}
+              </div>
+              <button type="button" onClick={dismiss} className="text-slate-400 hover:text-white">
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+          <div className="relative">
+            <InterludeMediaViewport
+              item={item}
+              resolvedUrl={url}
+              unmuted={playPromoAudio}
+              className={`${sz.mediaH} w-full`}
+            />
+            {!showMeta && SubtleCornerCloseBtn}
           </div>
-          <InterludeMediaViewport item={item} resolvedUrl={url} className="h-[144px] w-full" />
-          <div className="px-3 py-1.5">
-            <p className="truncate text-xs font-black uppercase tracking-wide text-white">
-              {item.title || businessName}
-            </p>
-          </div>
+          {showMeta && (
+            <div className="px-3 py-1.5">
+              <p data-interlude-title className="truncate text-xs font-black uppercase tracking-wide text-white">
+                {item.title || businessName}
+              </p>
+            </div>
+          )}
           {ProgressStrip}
         </div>
       </div>
     );
   }
 
-  // DESIGN 6: Cápsula Neón Central (blooms upward from dead center of the ticker as a panoramic pill)
+  // DESIGN 6: Cápsula Neón Central (blooms upward from dead center of the ticker)
   return (
     <div
       key={nonce}
       data-interlude-design="orbit-capsule"
+      data-interlude-position="ticker"
+      data-interlude-size={size}
+      data-interlude-show-title={String(showMeta)}
+      data-interlude-audio-swap={String(playPromoAudio)}
       className="pointer-events-auto absolute bottom-full left-1/2 z-30 mb-2.5 -translate-x-1/2"
     >
-      <div
-        className="interlude-anim-capsule flex w-[380px] max-w-[92vw] items-center gap-3 overflow-hidden rounded-3xl nexora-glass p-2 pr-3.5 shadow-2xl shadow-black/85 border-2"
-        style={{ borderColor: 'var(--nexora-accent)' }}
-      >
-        <InterludeMediaViewport
-          item={item}
-          resolvedUrl={url}
-          className="h-[96px] w-[152px] shrink-0 rounded-2xl border border-white/15"
-        />
-        <div className="flex-1 min-w-0 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-slate-950"
-              style={{ backgroundColor: 'var(--nexora-accent)' }}
-            >
-              <Sparkles className="h-2.5 w-2.5" />
-              <span>{item.badgeLabel}</span>
-            </span>
-            <button type="button" onClick={dismiss} className="text-slate-400 hover:text-white">
-              <X className="h-3 w-3" />
-            </button>
+      {showMeta ? (
+        <div
+          className={`interlude-anim-capsule flex ${sz.capsuleW} items-center gap-3 overflow-hidden rounded-3xl nexora-glass p-2 pr-3.5 shadow-2xl shadow-black/85 border-2`}
+          style={{ borderColor: 'var(--nexora-accent)' }}
+        >
+          <InterludeMediaViewport
+            item={item}
+            resolvedUrl={url}
+            unmuted={playPromoAudio}
+            className={`${sz.capsuleMedia} shrink-0 rounded-2xl border border-white/15`}
+          />
+          <div className="flex-1 min-w-0 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-slate-950"
+                  style={{ backgroundColor: 'var(--nexora-accent)' }}
+                >
+                  <Sparkles className="h-2.5 w-2.5" />
+                  <span>{item.badgeLabel}</span>
+                </span>
+                {AudioActiveChip}
+              </div>
+              <button type="button" onClick={dismiss} className="text-slate-400 hover:text-white">
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+            <p data-interlude-title className="truncate text-sm font-extrabold text-white">
+              {item.title || businessName}
+            </p>
+            <p className="truncate text-[10px] text-slate-300/80">
+              {item.subtitle || businessName}
+            </p>
+            <div className="pt-1 rounded-full overflow-hidden">{ProgressStrip}</div>
           </div>
-          <p className="truncate text-sm font-extrabold text-white">
-            {item.title || businessName}
-          </p>
-          <p className="truncate text-[10px] text-slate-300/80">
-            {item.subtitle || businessName}
-          </p>
-          <div className="pt-1 rounded-full overflow-hidden">{ProgressStrip}</div>
         </div>
-      </div>
+      ) : (
+        <div
+          className={`interlude-anim-capsule relative ${sz.capsulePureW} overflow-hidden rounded-3xl bg-slate-950/95 shadow-2xl shadow-black/85 border-2`}
+          style={{ borderColor: 'var(--nexora-accent)' }}
+        >
+          <InterludeMediaViewport
+            item={item}
+            resolvedUrl={url}
+            unmuted={playPromoAudio}
+            className={`${sz.capsulePureH} w-full`}
+          />
+          {SubtleCornerCloseBtn}
+          {ProgressStrip}
+        </div>
+      )}
     </div>
   );
 }

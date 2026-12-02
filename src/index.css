@@ -297,6 +297,21 @@ textarea:focus-visible,
   animation: interlude-capsule-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes interlude-center-in {
+  from {
+    opacity: 0;
+    transform: scale(0.88) translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.interlude-anim-center {
+  animation: interlude-center-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Looping mini-action preview keyframes for Studio design picker cards */
 @keyframes preview-rise {
   0%, 15% { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.9); }

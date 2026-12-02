@@ -167,9 +167,13 @@ export async function exportThemePackage(config, onProgress) {
   const portableConfig = structuredClone(config);
 
   // Helper: if an item was imported from USB into Android native storage (`localNativePath`)
-  // and has no external `url`, bundle its binary bytes into `mediaMap` so it travels inside the theme!
+  // and has no external `url`, bundle its binary bytes ONCE into `mediaMap` (deduplicated across duplicated strips!)
+  const nativePathToSyntheticId = new Map();
   const bundleNativeItemIfNeeded = (item, kindLabel) => {
     if (!item || item.mediaId || !item.localNativePath || item.url) return item;
+    if (nativePathToSyntheticId.has(item.localNativePath)) {
+      return { ...item, mediaId: nativePathToSyntheticId.get(item.localNativePath) };
+    }
     const nativeData = readNativeMediaDataUrl(item.localNativePath);
     if (!nativeData?.dataUrl) return item;
     const syntheticId = `usb_${kindLabel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -180,6 +184,7 @@ export async function exportThemePackage(config, onProgress) {
       size: nativeData.size || 0,
       dataUrl: nativeData.dataUrl,
     };
+    nativePathToSyntheticId.set(item.localNativePath, syntheticId);
     bundledCount += 1;
     totalBytes += mediaMap[syntheticId].size;
     return { ...item, mediaId: syntheticId };
@@ -340,8 +345,17 @@ export async function importThemeFromText(text, onProgress) {
   const remotePromos = nextConfig.promos.filter(
     (p) => (p.kind === 'video' || p.kind === 'image') && isRemoteHttp(p.url) && !p.mediaId
   );
+  const downloadedPromoByUrl = new Map();
   for (let i = 0; i < remotePromos.length; i += 1) {
     const promo = remotePromos[i];
+    const normUrl = promo.url.trim();
+    if (downloadedPromoByUrl.has(normUrl)) {
+      const cached = downloadedPromoByUrl.get(normUrl);
+      promo.mediaId = cached.mediaId || promo.mediaId || '';
+      promo.localNativePath = cached.localNativePath || '';
+      promo.localSizeBytes = cached.size || 0;
+      continue;
+    }
     onProgress?.(
       `Guardando promo ${i + 1} de ${remotePromos.length} en el sistema (${promo.title || 'video'})...`
     );
@@ -357,6 +371,7 @@ export async function importThemeFromText(text, onProgress) {
       },
     }).catch(() => ({ ok: false }));
     if (dl?.ok) {
+      downloadedPromoByUrl.set(normUrl, dl);
       promo.mediaId = dl.mediaId || promo.mediaId || '';
       promo.localNativePath = dl.localNativePath || '';
       promo.localSizeBytes = dl.size || 0;

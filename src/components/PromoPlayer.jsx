@@ -71,6 +71,9 @@ export default React.memo(function PromoPlayer({
   const lastProgressTickRef = useRef(0);
   const repeatCounterRef = useRef(0);
   const attachedSrcRef = useRef('');
+  const pendingSeekStartRef = useRef(false);
+  const segmentEndLockRef = useRef(0);
+  const [customLoopNonce, setCustomLoopNonce] = useState(0);
   const latestMutedRef = useRef(muted);
   latestMutedRef.current = muted;
   const onPromoSavedLocalRef = useRef(onPromoSavedLocal);
@@ -78,6 +81,21 @@ export default React.memo(function PromoPlayer({
 
   const safeIndex = activePromos.length > 0 ? index % activePromos.length : 0;
   const current = activePromos[safeIndex] || null;
+
+  // Per-video non-destructive trim range & optional custom duration
+  const trimStartSec =
+    current?.kind === 'video' ? Math.max(0, Number(current.trimStartSec) || 0) : 0;
+  const trimEndSec =
+    current?.kind === 'video' && Number(current.trimEndSec) > trimStartSec
+      ? Number(current.trimEndSec)
+      : 0;
+  const hasCustomVideoDuration =
+    current?.kind === 'video' &&
+    Boolean(current.customDurationEnabled) &&
+    Number(current.durationSec) >= 2;
+  const customVideoDurationSec = hasCustomVideoDuration
+    ? Math.max(2, Math.min(600, Number(current.durationSec)))
+    : 0;
 
   // In fullscreen Takeover / Solo Promo, TV is hidden so we can always play full HD smoothly!
   const effectivePromoMode = isFullscreen ? 'hd' : promoVideoMode || 'hd';
@@ -212,7 +230,9 @@ export default React.memo(function PromoPlayer({
 
   // SINGLE PERSISTENT <video> ENGINE:
   // Imperatively swaps `src` on ONE reused <video> element with explicit MediaCodec/RAM flush
-  // + 180ms cooldown breath between files -> ZERO zombie decoders, ZERO RAM accumulation, ZERO flash!
+  // + 180ms cooldown breath between different files -> ZERO zombie decoders, ZERO RAM spikes!
+  // When consecutive strips share the SAME video file (duplicated trims), we simply seek
+  // in-place to `trimStartSec` with 0ms blackout and 0 RAM reallocation!
   useEffect(() => {
     const el = videoRef.current;
     if (!current || current.kind !== 'video' || usingSlidesImages || !resolvedUrl || !el) {
@@ -227,11 +247,23 @@ export default React.memo(function PromoPlayer({
     let cancelled = false;
     let swapTimer = null;
 
+    const seekToTrimStart = (v) => {
+      if (!v) return;
+      try {
+        const dur = Number.isFinite(v.duration) && v.duration > 0.5 ? v.duration : 0;
+        const safeStart = dur > 0 ? Math.min(trimStartSec, Math.max(0, dur - 0.25)) : trimStartSec;
+        v.currentTime = safeStart;
+      } catch {
+        // ignore if metadata not yet loaded
+      }
+    };
+
     const attachNextSource = () => {
       if (cancelled || !videoRef.current) return;
       const v = videoRef.current;
       v.muted = latestMutedRef.current;
       v.preload = 'metadata';
+      pendingSeekStartRef.current = trimStartSec > 0;
       v.src = resolvedUrl;
       attachedSrcRef.current = resolvedUrl;
       v.load();
@@ -257,7 +289,13 @@ export default React.memo(function PromoPlayer({
       setVideoReady(false);
       attachNextSource();
     } else {
+      // Same underlying video file (e.g., next duplicated trim strip) -> instant zero-cost seek!
       setVideoReady(true);
+      pendingSeekStartRef.current = false;
+      seekToTrimStart(el);
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = 'scaleX(0)';
+      }
       if (effectivePromoMode === 'slides') {
         el.pause();
       } else if (el.paused) {
@@ -269,7 +307,7 @@ export default React.memo(function PromoPlayer({
       cancelled = true;
       if (swapTimer) clearTimeout(swapTimer);
     };
-  }, [resolvedUrl, current?.kind, effectivePromoMode, usingSlidesImages]);
+  }, [resolvedUrl, current?.id, current?.kind, trimStartSec, effectivePromoMode, usingSlidesImages]);
 
   // Guaranteed MediaCodec/RAM cleanup on PromoPlayer unmount
   useEffect(() => {
@@ -332,6 +370,50 @@ export default React.memo(function PromoPlayer({
     return () => clearTimeout(timer);
   }, [current?.id, current?.kind, current?.durationSec, activePromos.length, safeIndex]);
 
+  // Custom per-video duration timer (lets the user set exact seconds for any video strip!)
+  useEffect(() => {
+    if (
+      !current ||
+      current.kind !== 'video' ||
+      !hasCustomVideoDuration ||
+      effectivePromoMode === 'slides' ||
+      downloadState ||
+      !resolvedUrl
+    ) {
+      return undefined;
+    }
+    const durationMs = customVideoDurationSec * 1000;
+    const timer = setTimeout(() => {
+      if (activePromos.length > 1) {
+        advance();
+      } else {
+        const el = videoRef.current;
+        if (el) {
+          try {
+            el.currentTime = trimStartSec;
+            el.play().catch(() => {});
+          } catch {
+            // ignore
+          }
+        }
+        setCustomLoopNonce((n) => n + 1);
+      }
+    }, durationMs);
+    return () => clearTimeout(timer);
+  }, [
+    current?.id,
+    current?.kind,
+    hasCustomVideoDuration,
+    customVideoDurationSec,
+    effectivePromoMode,
+    downloadState,
+    resolvedUrl,
+    trimStartSec,
+    activePromos.length,
+    safeIndex,
+    customLoopNonce,
+  ]);
+
   // Sync mute state on video element
   useEffect(() => {
     if (videoRef.current) {
@@ -369,8 +451,44 @@ export default React.memo(function PromoPlayer({
     );
   }
 
-  const isCssTimed = current.kind !== 'video';
-  const cssDurationSec = Math.max(4, Number(current.durationSec) || 10);
+  const handleVideoSegmentComplete = (el) => {
+    const nowTs = Date.now();
+    if (nowTs - segmentEndLockRef.current < 320) return;
+    segmentEndLockRef.current = nowTs;
+
+    // If user configured a custom duration for this video, loop inside the trim until timer expires
+    if (hasCustomVideoDuration || activePromos.length <= 1) {
+      if (el) {
+        try {
+          el.currentTime = trimStartSec;
+          el.play().catch(() => {});
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    const targetRepeats = Math.max(1, Number(promoLoopRepeats) || 2);
+    if (repeatCounterRef.current + 1 < targetRepeats) {
+      // Zero-cost in-place loop on same open decoder -> ZERO RAM spike & ZERO flash!
+      repeatCounterRef.current += 1;
+      try {
+        el.currentTime = trimStartSec;
+        el.play().catch(() => {});
+      } catch {
+        advance();
+      }
+    } else {
+      repeatCounterRef.current = 0;
+      advance();
+    }
+  };
+
+  const isCssTimed = current.kind !== 'video' || hasCustomVideoDuration;
+  const cssDurationSec = hasCustomVideoDuration
+    ? customVideoDurationSec
+    : Math.max(4, Number(current.durationSec) || 10);
 
   return (
     <div className="group relative flex h-full w-full flex-col overflow-hidden rounded-2xl border border-white/12 bg-slate-950 shadow-2xl shadow-black/50">
@@ -378,7 +496,7 @@ export default React.memo(function PromoPlayer({
       <div className="absolute inset-x-0 top-0 z-20 h-1 bg-white/10 overflow-hidden">
         {isCssTimed ? (
           <div
-            key={`bar_${current.id}_${safeIndex}`}
+            key={`bar_${current.id}_${safeIndex}_${customLoopNonce}`}
             className="nexora-progress-bar h-full w-full"
             style={{
               backgroundColor: 'var(--nexora-accent)',
@@ -439,8 +557,37 @@ export default React.memo(function PromoPlayer({
                 disablePictureInPicture
                 preload="metadata"
                 muted={muted}
-                loop={activePromos.length <= 1 && effectivePromoMode !== 'slides'}
+                loop={
+                  activePromos.length <= 1 &&
+                  effectivePromoMode !== 'slides' &&
+                  trimStartSec <= 0 &&
+                  trimEndSec <= 0 &&
+                  !hasCustomVideoDuration
+                }
+                onLoadedMetadata={(e) => {
+                  if (pendingSeekStartRef.current && trimStartSec > 0) {
+                    pendingSeekStartRef.current = false;
+                    const el = e.currentTarget;
+                    try {
+                      const safeStart =
+                        Number.isFinite(el.duration) && el.duration > 0.5
+                          ? Math.min(trimStartSec, Math.max(0, el.duration - 0.25))
+                          : trimStartSec;
+                      el.currentTime = safeStart;
+                    } catch {
+                      // ignore
+                    }
+                  }
+                }}
                 onLoadedData={(e) => {
+                  if (pendingSeekStartRef.current && trimStartSec > 0) {
+                    pendingSeekStartRef.current = false;
+                    try {
+                      e.currentTarget.currentTime = trimStartSec;
+                    } catch {
+                      // ignore
+                    }
+                  }
                   setVideoReady(true);
                   if (effectivePromoMode === 'slides') {
                     e.currentTarget.pause();
@@ -448,12 +595,26 @@ export default React.memo(function PromoPlayer({
                 }}
                 onPlaying={() => setVideoReady(true)}
                 onTimeUpdate={(e) => {
-                  const nowTs = Date.now();
-                  if (nowTs - lastProgressTickRef.current < 450) return;
-                  lastProgressTickRef.current = nowTs;
                   const el = e.currentTarget;
-                  if (progressBarRef.current && el.duration > 0) {
-                    const ratio = Math.min(1, Math.max(0, el.currentTime / el.duration));
+                  if (trimEndSec > trimStartSec && el.currentTime >= trimEndSec - 0.08) {
+                    handleVideoSegmentComplete(el);
+                    return;
+                  }
+                  if (hasCustomVideoDuration) return;
+                  const nowTs = Date.now();
+                  if (nowTs - lastProgressTickRef.current < 350) return;
+                  lastProgressTickRef.current = nowTs;
+                  const segEnd =
+                    trimEndSec > trimStartSec
+                      ? trimEndSec
+                      : Number.isFinite(el.duration) && el.duration > 0
+                        ? el.duration
+                        : 0;
+                  if (progressBarRef.current && segEnd > trimStartSec) {
+                    const ratio = Math.min(
+                      1,
+                      Math.max(0, (el.currentTime - trimStartSec) / (segEnd - trimStartSec))
+                    );
                     progressBarRef.current.style.transform = `scaleX(${ratio})`;
                   }
                 }}
@@ -467,22 +628,7 @@ export default React.memo(function PromoPlayer({
                   }, 1500);
                 }}
                 onEnded={(e) => {
-                  if (activePromos.length <= 1) return;
-                  const targetRepeats = Math.max(1, Number(promoLoopRepeats) || 2);
-                  if (repeatCounterRef.current + 1 < targetRepeats) {
-                    // Zero-cost in-place loop on same open decoder -> ZERO RAM spike & ZERO flash!
-                    repeatCounterRef.current += 1;
-                    const el = e.currentTarget;
-                    try {
-                      el.currentTime = 0;
-                      el.play().catch(() => {});
-                    } catch {
-                      advance();
-                    }
-                  } else {
-                    repeatCounterRef.current = 0;
-                    advance();
-                  }
+                  handleVideoSegmentComplete(e.currentTarget);
                 }}
                 onError={() => {
                   if (activePromos.length > 1) {
