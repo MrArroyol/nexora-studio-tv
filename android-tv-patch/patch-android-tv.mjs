@@ -268,6 +268,48 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public String resolveRedirectUrl(String rawUrl) {
+            JSONObject out = new JSONObject();
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = rawUrl;
+                int redirects = 0;
+                while (redirects < 7) {
+                    URL url = new URL(currentUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(10000);
+                    conn.setRequestMethod("GET");
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 9; MIBOX3) AppleWebKit/537.36 Chrome/110.0 Safari/537.36");
+                    int code = conn.getResponseCode();
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) break;
+                        URL next = new URL(url, loc);
+                        currentUrl = next.toExternalForm();
+                        redirects++;
+                        continue;
+                    }
+                    conn.disconnect();
+                    break;
+                }
+                out.put("ok", true);
+                out.put("url", currentUrl);
+                return out.toString();
+            } catch (Exception e) {
+                if (conn != null) conn.disconnect();
+                try {
+                    out.put("ok", false);
+                    out.put("url", rawUrl);
+                    out.put("error", e.getMessage() != null ? e.getMessage() : "Error resolviendo redirección");
+                } catch (Exception ignored) {}
+                return out.toString();
+            }
+        }
+
+        @JavascriptInterface
         public String listLocalThemes() {
             JSONArray arr = new JSONArray();
             Set<String> seen = new HashSet<>();

@@ -20,6 +20,7 @@ import {
   parseYouTubeEmbed,
 } from '../lib/urlParsers';
 import { SOURCE_TYPE_META, STREAM_FPS_OPTIONS, STREAM_QUALITY_OPTIONS } from '../data/defaults';
+import { resolvePlayableStreamUrl } from '../lib/streamResolver';
 
 function postYouTubeCmd(iframeEl, func, args = []) {
   try {
@@ -137,8 +138,11 @@ export default React.memo(function EntertainmentPlayer({
         }
         return;
       }
+      const normalized = normalizeGoogleDriveUrl(channel.url || '');
+      const playableUrl =
+        channel.type === 'hls' ? await resolvePlayableStreamUrl(normalized) : normalized;
       if (active) {
-        setResolvedUrl(normalizeGoogleDriveUrl(channel.url || ''));
+        setResolvedUrl(playableUrl);
       }
     }
 

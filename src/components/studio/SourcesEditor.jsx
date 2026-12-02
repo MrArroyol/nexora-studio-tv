@@ -2,10 +2,12 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Database,
   ExternalLink,
   FileUp,
   Film,
   Globe,
+  Link2,
   ListPlus,
   Play,
   Plus,
@@ -15,14 +17,17 @@ import {
   Trash2,
   Tv,
   Upload,
+  X,
   Youtube,
 } from 'lucide-react';
 import {
   ANDROID_TV_APPS,
+  PUBLIC_M3U_REPOS,
   SOURCE_TYPE_META,
   VERIFIED_MX_CHANNELS,
 } from '../../data/defaults';
 import { detectSourceType, parseM3UPlaylist } from '../../lib/urlParsers';
+import { fetchExternalPlaylistText } from '../../lib/streamResolver';
 import { deleteMediaFile, saveMediaFile } from '../../lib/mediaDb';
 import { launchExternalApp } from '../../lib/launchExternalApp';
 
@@ -57,17 +62,149 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
   const [m3uOpen, setM3uOpen] = useState(false);
   const [m3uUrl, setM3uUrl] = useState('');
   const [m3uText, setM3uText] = useState('');
+
+  // Multi-Repo LATAM & Custom/External M3U Explorer state
   const [catalogOpen, setCatalogOpen] = useState(false);
-  const [catalogItems, setCatalogItems] = useState([]);
+  const [activeRepoId, setActiveRepoId] = useState(PUBLIC_M3U_REPOS[0].id);
+  const [repoCache, setRepoCache] = useState({}); // { [repoId]: Channel[] }
+  const [repoLoadingId, setRepoLoadingId] = useState('');
   const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogGroup, setCatalogGroup] = useState('ALL');
   const [catalogHttpsOnly, setCatalogHttpsOnly] = useState(false);
+  const [customRepoName, setCustomRepoName] = useState('');
+  const [customRepoUrl, setCustomRepoUrl] = useState('');
+
+  // Saved channels list filters
+  const [savedGroupFilter, setSavedGroupFilter] = useState('ALL');
+  const [savedSearch, setSavedSearch] = useState('');
+
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
 
   const showMsg = (msg) => {
     setFeedback(msg);
-    setTimeout(() => setFeedback(''), 5000);
+    setTimeout(() => setFeedback(''), 5500);
   };
+
+  const allRepos = useMemo(() => {
+    const customs = Array.isArray(config.customM3uRepos)
+      ? config.customM3uRepos.map((r) => ({ ...r, isCustom: true }))
+      : [];
+    return [...customs, ...PUBLIC_M3U_REPOS];
+  }, [config.customM3uRepos]);
+
+  const activeRepo = useMemo(
+    () => allRepos.find((r) => r.id === activeRepoId) || allRepos[0],
+    [allRepos, activeRepoId]
+  );
+
+  const catalogItems = repoCache[activeRepo?.id] || [];
+
+  const loadRepoByDef = async (repo, forceReload = false) => {
+    if (!repo?.url) return;
+    setActiveRepoId(repo.id);
+    setCatalogGroup('ALL');
+    setCatalogQuery('');
+    if (!forceReload && repoCache[repo.id]?.length > 0) return;
+
+    setRepoLoadingId(repo.id);
+    try {
+      const text = await fetchExternalPlaylistText(repo.url);
+      const parsed = parseM3UPlaylist(text, 2500);
+      if (parsed.length === 0) {
+        showMsg(`El repositorio "${repo.name}" no devolvió canales #EXTM3U válidos.`);
+      } else {
+        setRepoCache((prev) => ({ ...prev, [repo.id]: parsed }));
+      }
+    } catch (err) {
+      showMsg(
+        err?.message ||
+          `No se pudo cargar "${repo.name}". Verifica tu internet o abre la lista dentro del APK de Android TV.`
+      );
+    } finally {
+      setRepoLoadingId('');
+    }
+  };
+
+  const handleToggleExplorer = () => {
+    if (catalogOpen) {
+      setCatalogOpen(false);
+      return;
+    }
+    setCatalogOpen(true);
+    if (activeRepo && !repoCache[activeRepo.id]) {
+      loadRepoByDef(activeRepo);
+    }
+  };
+
+  const handleAddCustomRepo = async (e) => {
+    e.preventDefault();
+    const cleanUrl = customRepoUrl.trim();
+    if (!/^https?:\/\//i.test(cleanUrl)) {
+      showMsg('Pega una URL válida (.m3u / .m3u8) que empiece con https:// o http://.');
+      return;
+    }
+    const cleanName =
+      customRepoName.trim() ||
+      (() => {
+        try {
+          const u = new URL(cleanUrl);
+          return `Repo ${u.hostname.replace(/^www\./, '')}`;
+        } catch {
+          return 'Repositorio Externo';
+        }
+      })();
+
+    const newRepo = {
+      id: `custom_repo_${Date.now()}`,
+      name: cleanName,
+      badge: 'Externo · Personalizado',
+      url: cleanUrl,
+      accent: '#f472b6',
+      isCustom: true,
+    };
+
+    onChange({
+      ...config,
+      customM3uRepos: [newRepo, ...(config.customM3uRepos || [])],
+    });
+    setCustomRepoName('');
+    setCustomRepoUrl('');
+    showMsg(`Repositorio externo "${cleanName}" guardado. Cargando canales...`);
+    await loadRepoByDef(newRepo, true);
+  };
+
+  const handleDeleteCustomRepo = (repoId) => {
+    const nextCustoms = (config.customM3uRepos || []).filter((r) => r.id !== repoId);
+    onChange({ ...config, customM3uRepos: nextCustoms });
+    if (activeRepoId === repoId) {
+      setActiveRepoId(PUBLIC_M3U_REPOS[0].id);
+    }
+  };
+
+  const catalogGroups = useMemo(() => {
+    const counts = new Map();
+    for (const item of catalogItems) {
+      const g = (item.category || 'General').trim() || 'General';
+      counts.set(g, (counts.get(g) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 18);
+  }, [catalogItems]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogQuery.trim().toLowerCase();
+    return catalogItems.filter((item) => {
+      if (catalogHttpsOnly && !item.url.startsWith('https://')) return false;
+      if (catalogGroup !== 'ALL' && (item.category || 'General') !== catalogGroup) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        (item.category || '').toLowerCase().includes(q)
+      );
+    });
+  }, [catalogItems, catalogQuery, catalogGroup, catalogHttpsOnly]);
 
   const handleUrlInput = (val) => {
     setUrl(val);
@@ -143,67 +280,67 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
     }
   };
 
-  const handleLoadVerifiedMexicoPack = () => {
-    const existingUrls = new Set(config.channels.map((c) => c.url));
-    const missing = VERIFIED_MX_CHANNELS.filter((c) => !existingUrls.has(c.url));
+  const handleLoadVerifiedLatamPack = () => {
+    const existingUrls = new Set(config.channels.map((c) => (c.url || '').trim()));
+    const missing = VERIFIED_MX_CHANNELS.filter((c) => !existingUrls.has((c.url || '').trim()));
     if (missing.length === 0) {
-      showMsg('Ya tienes todos los canales verificados de México en tu lista.');
+      showMsg(
+        `Ya tienes los ${VERIFIED_MX_CHANNELS.length} canales verificados del Pack LATAM (TV Abierta, Cine, Comedia, Series, Documentales, Música, Deportes e Infantil).`
+      );
       return;
     }
     onChange({
       ...config,
-      channels: [...missing, ...config.channels],
-      activeChannelId: missing[0].id,
+      channels: [...config.channels, ...missing],
     });
-    showMsg(`Se agregaron ${missing.length} canales verificados de México (Azteca 7, Canal 5, Estrellas, Imagen, Once, ADN 40, Foro TV y más).`);
+    showMsg(
+      `¡Catálogo actualizado! Se agregaron ${missing.length} canales nuevos en español LATAM (Cine, Series, Comedia, Documentales, Música, Deportes, Infantil y TV Abierta).`
+    );
   };
 
-  const handleOpenMexicoCatalog = async () => {
-    if (catalogOpen) {
-      setCatalogOpen(false);
+  const addCatalogChannel = (item, playNow = false) => {
+    const existing = config.channels.find((c) => (c.url || '').trim() === item.url.trim());
+    if (existing) {
+      if (playNow) onPlayChannel(existing.id);
+      else showMsg(`"${item.name}" ya está en tu lista.`);
       return;
     }
-    setCatalogOpen(true);
-    if (catalogItems.length > 0) return;
-
-    setBusy(true);
-    try {
-      const res = await fetch('https://iptv-org.github.io/iptv/countries/mx.m3u');
-      if (!res.ok) throw new Error('HTTP error');
-      const text = await res.text();
-      const parsed = parseM3UPlaylist(text, 250);
-      setCatalogItems(parsed);
-    } catch {
-      showMsg('No se pudo cargar el catálogo en línea de México. Verifica tu conexión a internet.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const filteredCatalog = useMemo(() => {
-    const q = catalogQuery.trim().toLowerCase();
-    return catalogItems.filter((item) => {
-      if (catalogHttpsOnly && !item.url.startsWith('https://')) return false;
-      if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
-      );
-    });
-  }, [catalogItems, catalogQuery, catalogHttpsOnly]);
-
-  const addCatalogChannel = (item) => {
     const entry = {
       ...item,
-      id: `mx_cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `repo_ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       requiresCleartext: item.url.startsWith('http://'),
     };
     onChange({
       ...config,
       channels: [entry, ...config.channels],
-      activeChannelId: entry.id,
+      activeChannelId: playNow ? entry.id : config.activeChannelId,
     });
-    showMsg(`Agregado "${item.name}" a tu lista.`);
+    if (playNow) {
+      onPlayChannel(entry.id);
+    } else {
+      showMsg(`Agregado "${item.name}" a tu lista.`);
+    }
+  };
+
+  const addFilteredCatalogBatch = () => {
+    const existingUrls = new Set(config.channels.map((c) => (c.url || '').trim()));
+    const toAdd = filteredCatalog
+      .filter((item) => !existingUrls.has(item.url.trim()))
+      .slice(0, 15)
+      .map((item, idx) => ({
+        ...item,
+        id: `repo_batch_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+        requiresCleartext: item.url.startsWith('http://'),
+      }));
+    if (toAdd.length === 0) {
+      showMsg('Todos los canales filtrados visibles ya están en tu lista.');
+      return;
+    }
+    onChange({
+      ...config,
+      channels: [...toAdd, ...config.channels],
+    });
+    showMsg(`Se agregaron ${toAdd.length} canales de "${activeRepo?.name || 'Repositorio'}" a tu lista.`);
   };
 
   const handleImportM3U = async () => {
@@ -211,12 +348,13 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
     if (!raw && m3uUrl.trim()) {
       setBusy(true);
       try {
-        const res = await fetch(m3uUrl.trim());
-        if (!res.ok) throw new Error('HTTP error');
-        raw = await res.text();
-      } catch {
+        raw = await fetchExternalPlaylistText(m3uUrl.trim());
+      } catch (err) {
         setBusy(false);
-        showMsg('No se pudo descargar la lista por URL (bloqueo CORS o enlace caído). Prueba pegando el texto o subiendo el archivo .m3u.');
+        showMsg(
+          err?.message ||
+            'No se pudo descargar la lista por URL. Prueba pegando el texto o subiendo el archivo .m3u.'
+        );
         return;
       } finally {
         setBusy(false);
@@ -228,7 +366,7 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
       return;
     }
 
-    const parsed = parseM3UPlaylist(raw, 150);
+    const parsed = parseM3UPlaylist(raw, 250);
     if (parsed.length === 0) {
       showMsg('No se encontraron canales válidos en la lista M3U.');
       return;
@@ -249,7 +387,7 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    const parsed = parseM3UPlaylist(text, 150);
+    const parsed = parseM3UPlaylist(text, 250);
     if (parsed.length === 0) {
       showMsg('El archivo .m3u no contiene canales válidos.');
     } else {
@@ -286,33 +424,61 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
     });
   };
 
+  const savedCategoryList = useMemo(() => {
+    const set = new Map();
+    for (const ch of config.channels || []) {
+      const baseCat = (ch.category || 'General').split('·')[0].trim() || 'General';
+      set.set(baseCat, (set.get(baseCat) || 0) + 1);
+    }
+    return Array.from(set.entries());
+  }, [config.channels]);
+
+  const filteredSavedChannels = useMemo(() => {
+    const q = savedSearch.trim().toLowerCase();
+    return (config.channels || [])
+      .map((ch, origIdx) => ({ ch, origIdx }))
+      .filter(({ ch }) => {
+        const baseCat = (ch.category || 'General').split('·')[0].trim() || 'General';
+        if (savedGroupFilter !== 'ALL' && baseCat !== savedGroupFilter) return false;
+        if (!q) return true;
+        return (
+          (ch.name || '').toLowerCase().includes(q) ||
+          (ch.category || '').toLowerCase().includes(q)
+        );
+      });
+  }, [config.channels, savedGroupFilter, savedSearch]);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-bold text-white">Fuentes de Entretenimiento y TV México</h3>
+          <h3 className="text-lg font-bold text-white">
+            Fuentes TV Español LATAM y Repositorios M3U
+          </h3>
           <p className="text-xs text-slate-400">
-            TV abierta México (Azteca 7, Canal 5, Estrellas, Imagen, Once, ADN 40), YouTube Live 24/7, Playlists y videos MP4.
+            TV abierta México/LATAM, Cine, Series, Comedia, Documentales, Música, Deportes, Infantil y repositorios M3U abiertos o externos.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={handleOpenMexicoCatalog}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 transition"
+            onClick={handleToggleExplorer}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/45 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30 transition"
           >
-            <Search className="h-3.5 w-3.5" />
-            <span>{catalogOpen ? 'Cerrar catálogo MX' : 'Explorar TV México (170+)'}</span>
+            <Database className="h-3.5 w-3.5" />
+            <span>
+              {catalogOpen ? 'Cerrar Repositorios' : 'Explorar Repos LATAM (6,000+)'}
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={handleLoadVerifiedMexicoPack}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 border border-amber-400/35 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 transition"
+            onClick={handleLoadVerifiedLatamPack}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/30 transition"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Pack México</span>
+            <span>Pack LATAM ({VERIFIED_MX_CHANNELS.length})</span>
           </button>
 
           <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-violet-500/20 border border-violet-400/35 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-500/30 transition">
@@ -343,13 +509,21 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
         </div>
       )}
 
-      {/* Live Mexico IPTV-org Explorer */}
+      {/* Multi-Repository LATAM + External/Unknown Repository Explorer */}
       {catalogOpen && (
-        <div className="rounded-2xl border border-emerald-400/35 bg-slate-900/95 p-4 space-y-3">
+        <div
+          data-latam-repo-explorer
+          className="rounded-2xl border border-emerald-400/40 bg-slate-900/95 p-4 space-y-3.5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-              Catálogo Público de TV Abierta México ({catalogItems.length} canales en vivo)
-            </p>
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                Explorador Multi-Repositorio LATAM, FAST y Fuentes Externas
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Cambia entre 13 repositorios verificados (Pluto TV MX, Plex MX, IPTV-Org, TDTChannels, Free-TV, M3U.CL) o conecta cualquier repositorio M3U externo.
+              </p>
+            </div>
             <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
@@ -357,38 +531,193 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
                 onChange={(e) => setCatalogHttpsOnly(e.target.checked)}
                 className="h-3.5 w-3.5 accent-emerald-400"
               />
-              <span>Solo HTTPS (navegador web)</span>
+              <span>Solo HTTPS</span>
             </label>
           </div>
-          <input
-            type="text"
-            value={catalogQuery}
-            onChange={(e) => setCatalogQuery(e.target.value)}
-            placeholder="Buscar canal (ej. Azteca 7, Canal 5, Estrellas, Deportes, Música, Monterrey...)"
-            className="w-full rounded-xl bg-black/50 border border-white/12 px-3.5 py-2 text-xs text-white placeholder-slate-500"
-          />
-          <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
-            {busy && catalogItems.length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">Cargando catálogo de México...</p>
+
+          {/* Repository Selector Pills */}
+          <div className="flex flex-wrap gap-1.5">
+            {allRepos.map((repo) => {
+              const isSelected = activeRepo?.id === repo.id;
+              const cachedLen = repoCache[repo.id]?.length;
+              return (
+                <div key={repo.id} className="inline-flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => loadRepoByDef(repo)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                      isSelected
+                        ? 'border-emerald-400 bg-emerald-400 text-slate-950'
+                        : 'border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/12'
+                    } ${repo.isCustom ? 'rounded-r-none border-r-0' : ''}`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: isSelected ? '#020617' : repo.accent || '#22d3ee',
+                      }}
+                    />
+                    <span>{repo.name}</span>
+                    {cachedLen ? (
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 text-[9px] font-mono ${
+                          isSelected ? 'bg-black/20 text-slate-950' : 'bg-white/10 text-slate-300'
+                        }`}
+                      >
+                        {cachedLen}
+                      </span>
+                    ) : null}
+                  </button>
+                  {repo.isCustom && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCustomRepo(repo.id)}
+                      title="Quitar repositorio externo"
+                      className="rounded-r-xl border border-rose-400/35 bg-rose-500/20 px-1.5 py-1.5 text-rose-200 hover:bg-rose-500/35"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Connect Any Custom / Unknown External M3U Repository */}
+          <form
+            onSubmit={handleAddCustomRepo}
+            className="rounded-xl bg-black/40 border border-fuchsia-400/25 p-2.5 flex flex-wrap items-center gap-2"
+          >
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-fuchsia-200 shrink-0">
+              <Link2 className="h-3.5 w-3.5" />
+              <span>Repositorio externo:</span>
+            </div>
+            <input
+              type="text"
+              value={customRepoName}
+              onChange={(e) => setCustomRepoName(e.target.value)}
+              placeholder="Nombre (ej. Repo Cine LATAM)"
+              className="w-40 flex-1 sm:flex-none rounded-lg bg-slate-950 border border-white/12 px-2.5 py-1.5 text-xs text-white placeholder-slate-500"
+            />
+            <input
+              type="url"
+              value={customRepoUrl}
+              onChange={(e) => setCustomRepoUrl(e.target.value)}
+              placeholder="URL .m3u / .m3u8 de cualquier repositorio (GitHub Raw, web, propio...)"
+              className="flex-1 min-w-[200px] rounded-lg bg-slate-950 border border-white/12 px-2.5 py-1.5 text-xs text-white placeholder-slate-500"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 rounded-lg bg-fuchsia-400 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-fuchsia-300 transition shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Conectar y Explorar</span>
+            </button>
+          </form>
+
+          {/* Search + Category Pills inside Active Repo */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={catalogQuery}
+                  onChange={(e) => setCatalogQuery(e.target.value)}
+                  placeholder={`Buscar en ${activeRepo?.name || 'repositorio'} (ej. Cine, Novelas, Música, Deportes, Noticias, Kids...)`}
+                  className="w-full rounded-xl bg-black/50 border border-white/12 pl-9 pr-3.5 py-2 text-xs text-white placeholder-slate-500"
+                />
+              </div>
+              {filteredCatalog.length > 0 && (
+                <button
+                  type="button"
+                  onClick={addFilteredCatalogBatch}
+                  className="rounded-xl bg-cyan-400/20 border border-cyan-400/40 px-3 py-2 text-[11px] font-bold text-cyan-200 hover:bg-cyan-400/30 transition shrink-0"
+                >
+                  + Agregar top {Math.min(15, filteredCatalog.length)} filtrados
+                </button>
+              )}
+            </div>
+
+            {catalogGroups.length > 1 && (
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCatalogGroup('ALL')}
+                  className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                    catalogGroup === 'ALL'
+                      ? 'bg-cyan-400 text-slate-950'
+                      : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                  }`}
+                >
+                  Todas ({catalogItems.length})
+                </button>
+                {catalogGroups.map(([grp, count]) => (
+                  <button
+                    key={grp}
+                    type="button"
+                    onClick={() => setCatalogGroup(grp)}
+                    className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                      catalogGroup === grp
+                        ? 'bg-cyan-400 text-slate-950'
+                        : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    {grp} ({count})
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Explorer Channel Results */}
+          <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+            {repoLoadingId === activeRepo?.id ? (
+              <p className="text-xs text-cyan-200 py-6 text-center">
+                Descargando catálogo de {activeRepo?.name}...
+              </p>
+            ) : filteredCatalog.length === 0 ? (
+              <p className="text-xs text-slate-400 py-5 text-center">
+                {catalogItems.length === 0
+                  ? 'Sin canales cargados aún en este repositorio.'
+                  : 'No hay canales que coincidan con tu búsqueda.'}
+              </p>
             ) : (
-              filteredCatalog.slice(0, 60).map((item, idx) => (
+              filteredCatalog.slice(0, 80).map((item, idx) => (
                 <div
                   key={`${item.url}_${idx}`}
                   className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] border border-white/8 px-3 py-2"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-white">{item.name}</p>
-                    <p className="truncate text-[10px] text-slate-400">
-                      {item.category} · {item.url.startsWith('https://') ? 'HTTPS (Web + APK)' : 'HTTP (APK Android TV)'}
-                    </p>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/50 border border-white/10 overflow-hidden">
+                      <ChannelAvatar logo={item.logo} name={item.name} type={item.type} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-white">{item.name}</p>
+                      <p className="truncate text-[10px] text-slate-400">
+                        {item.category} ·{' '}
+                        {item.url.startsWith('https://')
+                          ? 'HTTPS (Web + APK)'
+                          : 'HTTP (APK Android TV)'}
+                      </p>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => addCatalogChannel(item)}
-                    className="shrink-0 rounded-lg bg-emerald-400 px-3 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-300"
-                  >
-                    + Agregar
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => addCatalogChannel(item, false)}
+                      className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/20"
+                    >
+                      + Agregar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addCatalogChannel(item, true)}
+                      className="rounded-lg bg-emerald-400 px-2.5 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-300"
+                    >
+                      Ver
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -401,26 +730,31 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
         <div className="rounded-2xl border border-cyan-400/30 bg-slate-900/90 p-4 space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">
-              Importar Lista M3U / TV Abierta
+              Importar Lista M3U / Repositorio Externo (Directo)
             </p>
             <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition">
               <FileUp className="h-3.5 w-3.5" />
               <span>Cargar archivo .m3u</span>
-              <input type="file" accept=".m3u,.m3u8,.txt" onChange={handleM3UFile} className="hidden" />
+              <input
+                type="file"
+                accept=".m3u,.m3u8,.txt"
+                onChange={handleM3UFile}
+                className="hidden"
+              />
             </label>
           </div>
           <input
             type="url"
             value={m3uUrl}
             onChange={(e) => setM3uUrl(e.target.value)}
-            placeholder="URL directa de lista .m3u (ej. https://iptv-org.github.io/iptv/countries/mx.m3u)"
+            placeholder="URL directa de lista .m3u / .m3u8 (ej. https://iptv-org.github.io/iptv/languages/spa.m3u)"
             className="w-full rounded-xl bg-black/40 border border-white/12 px-3.5 py-2.5 text-xs text-white placeholder-slate-500"
           />
           <textarea
             rows={4}
             value={m3uText}
             onChange={(e) => setM3uText(e.target.value)}
-            placeholder={'O pega aquí el contenido #EXTM3U...\n#EXTINF:-1 group-title="TV Abierta",Canal Ejemplo\nhttps://servidor/stream.m3u8'}
+            placeholder={'O pega aquí el contenido #EXTM3U...\n#EXTINF:-1 group-title="Cine",Canal Ejemplo\nhttps://servidor/stream.m3u8'}
             className="w-full rounded-xl bg-black/40 border border-white/12 px-3.5 py-2.5 text-xs font-mono text-white placeholder-slate-500"
           />
           <div className="flex justify-end gap-2">
@@ -474,7 +808,7 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
             type="text"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            placeholder="Categoría (TV Abierta, Música, Deportes)"
+            placeholder="Categoría (Cine, Música, Deportes)"
             className="rounded-xl bg-black/40 border border-white/12 px-3.5 py-2.5 text-xs text-white placeholder-slate-500"
           />
         </div>
@@ -496,13 +830,54 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
         </div>
       </form>
 
-      {/* Channel List */}
-      <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Canales y fuentes guardadas ({config.channels.length})
-        </p>
-        <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
-          {config.channels.map((ch, idx) => {
+      {/* Channel List with Category Filter & Search */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Canales y programas disponibles ({config.channels.length})
+          </p>
+          <input
+            type="text"
+            value={savedSearch}
+            onChange={(e) => setSavedSearch(e.target.value)}
+            placeholder="Filtrar tus canales..."
+            className="w-48 rounded-lg bg-black/40 border border-white/12 px-2.5 py-1 text-xs text-white placeholder-slate-500"
+          />
+        </div>
+
+        {/* Category Filter Pills for Saved Channels */}
+        {savedCategoryList.length > 1 && (
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSavedGroupFilter('ALL')}
+              className={`rounded-lg px-2.5 py-1 text-[10px] font-bold transition ${
+                savedGroupFilter === 'ALL'
+                  ? 'bg-cyan-400 text-slate-950'
+                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+              }`}
+            >
+              Todos ({config.channels.length})
+            </button>
+            {savedCategoryList.map(([cat, count]) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSavedGroupFilter(cat)}
+                className={`rounded-lg px-2.5 py-1 text-[10px] font-bold transition ${
+                  savedGroupFilter === cat
+                    ? 'bg-cyan-400 text-slate-950'
+                    : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                }`}
+              >
+                {cat} ({count})
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+          {filteredSavedChannels.map(({ ch, origIdx }) => {
             const active = ch.id === config.activeChannelId;
             return (
               <div
@@ -549,8 +924,8 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => moveChannel(idx, -1)}
-                    disabled={idx === 0}
+                    onClick={() => moveChannel(origIdx, -1)}
+                    disabled={origIdx === 0}
                     title="Subir"
                     className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 text-slate-300 hover:bg-white/15 disabled:opacity-30"
                   >
@@ -558,8 +933,8 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => moveChannel(idx, 1)}
-                    disabled={idx === config.channels.length - 1}
+                    onClick={() => moveChannel(origIdx, 1)}
+                    disabled={origIdx === config.channels.length - 1}
                     title="Bajar"
                     className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 text-slate-300 hover:bg-white/15 disabled:opacity-30"
                   >
@@ -580,11 +955,11 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
         </div>
       </div>
 
-      {/* Official Android TV Streaming Apps Launcher (Netflix, YouTube with Google account, ViX, TV Azteca) */}
+      {/* Official Android TV Streaming Apps Launcher */}
       <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">
-            Accesos Directos a Apps Oficiales en tu Mi Box 3 (Netflix · YouTube Google · TV Azteca · ViX)
+            Accesos Directos a Apps Oficiales en tu Mi Box 3 (Netflix · YouTube Google · TV Azteca · ViX · Pluto TV)
           </p>
           <p className="mt-0.5 text-[11px] text-slate-400">
             Por protección DRM de Netflix y seguridad de inicio de sesión de Google, estas apps se abren en su aplicación oficial de Android TV. Para ver tus propios videos de YouTube en pantalla dividida, pega arriba el enlace de tu <strong>Playlist de YouTube</strong> (pública o no listada).
