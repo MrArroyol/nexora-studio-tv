@@ -154,6 +154,17 @@ export const TICKER_INTERLUDE_SIZE_OPTIONS = [
 export const TICKER_INTERLUDE_POSITION_OPTIONS = [
   { id: 'ticker', label: 'Sobre el cintillo', desc: 'Emerge desde la barra inferior según el diseño' },
   { id: 'center', label: 'Centro de la pantalla', desc: 'Aparece protagonizando el centro del televisor' },
+  {
+    id: 'alternate',
+    label: 'Alternar por fases',
+    desc: 'Repite X veces en una posición y cambia a la otra',
+  },
+];
+
+export const TICKER_INTERLUDE_DESIGN_MODE_OPTIONS = [
+  { id: 'fixed', label: 'Diseño fijo', desc: 'Usa siempre el diseño seleccionado' },
+  { id: 'cycle', label: 'Alternar en orden', desc: 'Rota paso a paso entre los diseños activos' },
+  { id: 'random', label: 'Alternar aleatorio', desc: 'Elige un diseño distinto al azar en cada cambio' },
 ];
 
 export const GALLERY_TRANSITIONS = [
@@ -473,13 +484,26 @@ export const DEFAULT_CONFIG = {
   tickerShowClock: true,
   tickerInterludeEnabled: true,
   tickerInterludeDesign: 'broadcast-riser', // 6 creative designs
+  tickerInterludeDesignMode: 'fixed', // 'fixed' | 'cycle' | 'random'
+  tickerInterludeDesignPool: [
+    'broadcast-riser',
+    'dock-spotlight',
+    'cinema-drawer',
+    'polaroid-float',
+    'split-ribbon',
+    'orbit-capsule',
+  ],
+  tickerInterludeDesignReps: 1, // Appearances on current design before switching to next design
   tickerInterludeIntervalSec: 30,
   tickerInterludeDurationSec: 10,
   tickerInterludeSource: 'both', // 'both' | 'promos' | 'gallery'
   tickerInterludeScope: 'all', // 'all' | 'tv-only'
   tickerInterludeShowTitle: true, // true = muestra título/etiqueta, false = solo imagen/video limpio
   tickerInterludeSize: 'md', // 'sm' | 'md' | 'lg' | 'xl'
-  tickerInterludePosition: 'ticker', // 'ticker' | 'center'
+  tickerInterludePosition: 'ticker', // 'ticker' | 'center' | 'alternate'
+  tickerInterludeAltStartPhase: 'ticker', // 'ticker' | 'center' (initial phase when position === 'alternate')
+  tickerInterludeTickerReps: 3, // Repetitions in 'ticker' phase before switching to 'center'
+  tickerInterludeCenterReps: 1, // Repetitions in 'center' phase before switching back to 'ticker'
   tickerInterludeSwapAudio: false, // true = silencia TV y reproduce audio del video promo durante interludio
   tickerMessages: [
     '¡Bienvenidos! Conéctate gratis a nuestra red Wi-Fi_Clientes_5G',
@@ -734,6 +758,10 @@ export function loadConfig() {
       tickerMessages: Array.isArray(parsed.tickerMessages)
         ? parsed.tickerMessages
         : structuredClone(DEFAULT_CONFIG.tickerMessages),
+      tickerInterludeDesignPool:
+        Array.isArray(parsed.tickerInterludeDesignPool) && parsed.tickerInterludeDesignPool.length > 0
+          ? parsed.tickerInterludeDesignPool
+          : structuredClone(DEFAULT_CONFIG.tickerInterludeDesignPool),
     };
   } catch {
     return structuredClone(DEFAULT_CONFIG);

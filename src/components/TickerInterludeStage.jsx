@@ -68,6 +68,15 @@ const TICKER_SIZE_MAP = {
   },
 };
 
+const ALL_DESIGN_IDS = [
+  'broadcast-riser',
+  'dock-spotlight',
+  'cinema-drawer',
+  'polaroid-float',
+  'split-ribbon',
+  'orbit-capsule',
+];
+
 const CENTER_SIZE_MAP = {
   sm: 'w-[44vw] min-w-[320px] max-w-[520px]',
   md: 'w-[58vw] min-w-[420px] max-w-[720px]',
@@ -254,12 +263,18 @@ function InterludeMediaViewport({
 export function TickerInterludeOverlay({
   enabled = true,
   designId = 'broadcast-riser',
+  designMode = 'fixed',
+  designPool = ALL_DESIGN_IDS,
+  designReps = 1,
   intervalSec = 30,
   durationSec = 10,
   sourceMode = 'both',
   showTitle = true,
   size = 'md',
   position = 'ticker',
+  altStartPhase = 'ticker',
+  tickerReps = 3,
+  centerReps = 1,
   swapAudio = false,
   promos = [],
   galleryItems = [],
@@ -268,13 +283,42 @@ export function TickerInterludeOverlay({
   onActiveChange,
   onAudioTakeoverChange,
 }) {
-  const [activeSlot, setActiveSlot] = useState(null); // { item, url, nonce, durationMs }
+  const [activeSlot, setActiveSlot] = useState(null); // { item, url, nonce, durationMs, designId, position, phaseStep, phaseTotal }
   const lastPickedIdRef = useRef('');
   const hideTimerRef = useRef(null);
+  const designCycleRef = useRef({ currentDesign: designId || 'broadcast-riser', countOnDesign: 0, cycleIdx: 0 });
+  const phaseCycleRef = useRef({
+    phase: altStartPhase === 'center' ? 'center' : 'ticker',
+    countInPhase: 0,
+  });
   const onActiveChangeRef = useRef(onActiveChange);
   onActiveChangeRef.current = onActiveChange;
   const onAudioTakeoverRef = useRef(onAudioTakeoverChange);
   onAudioTakeoverRef.current = onAudioTakeoverChange;
+
+  const eligibleDesigns = useMemo(() => {
+    const valid = Array.isArray(designPool)
+      ? designPool.filter((id) => ALL_DESIGN_IDS.includes(id))
+      : [];
+    return valid.length > 0 ? valid : ALL_DESIGN_IDS;
+  }, [designPool]);
+
+  // Reset phase counter cleanly if user changes position mode or starting phase
+  useEffect(() => {
+    phaseCycleRef.current = {
+      phase: altStartPhase === 'center' ? 'center' : 'ticker',
+      countInPhase: 0,
+    };
+  }, [position, altStartPhase]);
+
+  // Reset design rotation counter if user switches design alternation mode
+  useEffect(() => {
+    designCycleRef.current = {
+      currentDesign: designId || 'broadcast-riser',
+      countOnDesign: 0,
+      cycleIdx: 0,
+    };
+  }, [designMode, designId]);
 
   // Build eligible randomized media pool from Promos + Gallery
   const mediaPool = useMemo(() => {
@@ -349,12 +393,86 @@ export function TickerInterludeOverlay({
     const durMs = Math.round(targetSec * 1000);
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
 
+    // 1. Resolve active presentation design (fixed | sequential cycle | random alternation)
+    let resolvedDesignId = designId || 'broadcast-riser';
+    if (designMode === 'cycle' || designMode === 'random') {
+      const repsPerDesign = Math.max(1, Math.min(20, Number(designReps) || 1));
+      const st = designCycleRef.current;
+      if (st.countOnDesign === 0 || !eligibleDesigns.includes(st.currentDesign)) {
+        const firstIdx =
+          designMode === 'random'
+            ? Math.floor(Math.random() * eligibleDesigns.length)
+            : 0;
+        resolvedDesignId = eligibleDesigns[firstIdx];
+        designCycleRef.current = {
+          currentDesign: resolvedDesignId,
+          countOnDesign: 1,
+          cycleIdx: firstIdx,
+        };
+      } else if (st.countOnDesign < repsPerDesign) {
+        resolvedDesignId = st.currentDesign;
+        designCycleRef.current = {
+          ...st,
+          countOnDesign: st.countOnDesign + 1,
+        };
+      } else if (designMode === 'cycle') {
+        const nextIdx = (st.cycleIdx + 1) % eligibleDesigns.length;
+        resolvedDesignId = eligibleDesigns[nextIdx];
+        designCycleRef.current = {
+          currentDesign: resolvedDesignId,
+          countOnDesign: 1,
+          cycleIdx: nextIdx,
+        };
+      } else {
+        const dCandidates =
+          eligibleDesigns.length > 1
+            ? eligibleDesigns.filter((d) => d !== st.currentDesign)
+            : eligibleDesigns;
+        resolvedDesignId = dCandidates[Math.floor(Math.random() * dCandidates.length)] || eligibleDesigns[0];
+        designCycleRef.current = {
+          currentDesign: resolvedDesignId,
+          countOnDesign: 1,
+          cycleIdx: Math.max(0, eligibleDesigns.indexOf(resolvedDesignId)),
+        };
+      }
+    }
+
+    // 2. Resolve active screen position phase ('ticker' | 'center' | 'alternate' by repetition count)
+    let resolvedPosition = position === 'center' ? 'center' : 'ticker';
+    let phaseStep = 1;
+    let phaseTotal = 1;
+    if (position === 'alternate') {
+      const tReps = Math.max(1, Math.min(20, Number(tickerReps) || 3));
+      const cReps = Math.max(1, Math.min(20, Number(centerReps) || 1));
+      const curPhase = phaseCycleRef.current.phase === 'center' ? 'center' : 'ticker';
+      const limit = curPhase === 'center' ? cReps : tReps;
+      const nextCount = phaseCycleRef.current.countInPhase + 1;
+      resolvedPosition = curPhase;
+      phaseStep = Math.min(nextCount, limit);
+      phaseTotal = limit;
+      if (nextCount >= limit) {
+        phaseCycleRef.current = {
+          phase: curPhase === 'ticker' ? 'center' : 'ticker',
+          countInPhase: 0,
+        };
+      } else {
+        phaseCycleRef.current = {
+          phase: curPhase,
+          countInPhase: nextCount,
+        };
+      }
+    }
+
     const wantsAudioSwap = Boolean(swapAudio && picked.mediaKind === 'video');
     setActiveSlot({
       item: picked,
       url: resolvedUrl,
       nonce: Date.now(),
       durationMs: durMs,
+      designId: resolvedDesignId,
+      position: resolvedPosition,
+      phaseStep,
+      phaseTotal,
     });
     onActiveChangeRef.current?.(true);
     onAudioTakeoverRef.current?.(wantsAudioSwap);
@@ -365,7 +483,18 @@ export function TickerInterludeOverlay({
       onAudioTakeoverRef.current?.(false);
       hideTimerRef.current = null;
     }, durMs);
-  }, [mediaPool, durationSec, swapAudio]);
+  }, [
+    mediaPool,
+    durationSec,
+    swapAudio,
+    designId,
+    designMode,
+    eligibleDesigns,
+    designReps,
+    position,
+    tickerReps,
+    centerReps,
+  ]);
 
   // Keep live audio takeover synchronized if user toggles swapAudio while an interlude is visible
   useEffect(() => {
@@ -408,7 +537,18 @@ export function TickerInterludeOverlay({
 
   if (!activeSlot) return null;
 
-  const { item, url, nonce, durationMs } = activeSlot;
+  const {
+    item,
+    url,
+    nonce,
+    durationMs,
+    designId: slotDesignId,
+    position: slotPosition,
+    phaseStep = 1,
+    phaseTotal = 1,
+  } = activeSlot;
+  const activeDesignId = slotDesignId || designId || 'broadcast-riser';
+  const activePosition = slotPosition || (position === 'center' ? 'center' : 'ticker');
   const durationSecCss = Math.max(2, durationMs / 1000);
   const isVideo = item.mediaKind === 'video';
   const playPromoAudio = Boolean(swapAudio && isVideo);
@@ -450,17 +590,19 @@ export function TickerInterludeOverlay({
   // ============================================================================
   // CENTER-OF-SCREEN SHOWCASE MODE (works with all 6 design aesthetics + sizes + clean/titled!)
   // ============================================================================
-  if (position === 'center') {
-    const isPolaroid = designId === 'polaroid-float';
-    const isRibbon = designId === 'split-ribbon';
-    const isAccentFrame = designId === 'dock-spotlight' || designId === 'orbit-capsule';
+  if (activePosition === 'center') {
+    const isPolaroid = activeDesignId === 'polaroid-float';
+    const isRibbon = activeDesignId === 'split-ribbon';
+    const isAccentFrame = activeDesignId === 'dock-spotlight' || activeDesignId === 'orbit-capsule';
     const isTransparentGallery = item.origin === 'gallery';
 
     return (
       <div
         key={nonce}
-        data-interlude-design={designId}
+        data-interlude-design={activeDesignId}
         data-interlude-position="center"
+        data-interlude-phase-step={phaseStep}
+        data-interlude-phase-total={phaseTotal}
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
@@ -488,12 +630,12 @@ export function TickerInterludeOverlay({
             {showMeta && !isPolaroid && (
               <div
                 className={`flex items-center justify-between gap-2 px-4 py-2 border-b ${
-                  designId === 'dock-spotlight'
+                  activeDesignId === 'dock-spotlight'
                     ? 'text-slate-950 border-black/10'
                     : 'bg-black/60 text-white border-white/10'
                 }`}
                 style={
-                  designId === 'dock-spotlight'
+                  activeDesignId === 'dock-spotlight'
                     ? { backgroundColor: 'var(--nexora-accent)' }
                     : undefined
                 }
@@ -503,7 +645,7 @@ export function TickerInterludeOverlay({
                     className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{
                       backgroundColor:
-                        designId === 'dock-spotlight' ? '#020617' : 'var(--nexora-accent)',
+                        activeDesignId === 'dock-spotlight' ? '#020617' : 'var(--nexora-accent)',
                     }}
                   />
                   <span className="truncate text-xs font-black uppercase tracking-widest">
@@ -516,7 +658,7 @@ export function TickerInterludeOverlay({
                   onClick={dismiss}
                   title="Cerrar interludio"
                   className={
-                    designId === 'dock-spotlight'
+                    activeDesignId === 'dock-spotlight'
                       ? 'text-slate-950/75 hover:text-slate-950'
                       : 'text-slate-300 hover:text-white'
                   }
@@ -586,12 +728,14 @@ export function TickerInterludeOverlay({
   // ============================================================================
 
   // DESIGN 1: Emergente Noticiero (rises vertically out of the right side of the ticker)
-  if (designId === 'broadcast-riser') {
+  if (activeDesignId === 'broadcast-riser') {
     return (
       <div
         key={nonce}
         data-interlude-design="broadcast-riser"
         data-interlude-position="ticker"
+        data-interlude-phase-step={phaseStep}
+        data-interlude-phase-total={phaseTotal}
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
@@ -644,12 +788,14 @@ export function TickerInterludeOverlay({
   }
 
   // DESIGN 2: Escenario del Logo (rises flush above the left brand pill like a glowing stage)
-  if (designId === 'dock-spotlight') {
+  if (activeDesignId === 'dock-spotlight') {
     return (
       <div
         key={nonce}
         data-interlude-design="dock-spotlight"
         data-interlude-position="ticker"
+        data-interlude-phase-step={phaseStep}
+        data-interlude-phase-total={phaseTotal}
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
@@ -685,12 +831,14 @@ export function TickerInterludeOverlay({
   }
 
   // DESIGN 3: Cajón Cinemático (wide horizontal broadcast drawer docked directly across the ticker)
-  if (designId === 'cinema-drawer') {
+  if (activeDesignId === 'cinema-drawer') {
     return (
       <div
         key={nonce}
         data-interlude-design="cinema-drawer"
         data-interlude-position="ticker"
+        data-interlude-phase-step={phaseStep}
+        data-interlude-phase-total={phaseTotal}
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
@@ -757,13 +905,15 @@ export function TickerInterludeOverlay({
   }
 
   // DESIGN 4: Postal Creativa (artistic slightly-tilted polaroid / transparent bounce above ticker)
-  if (designId === 'polaroid-float') {
+  if (activeDesignId === 'polaroid-float') {
     const isTransparentGallery = item.origin === 'gallery';
     return (
       <div
         key={nonce}
         data-interlude-design="polaroid-float"
         data-interlude-position="ticker"
+        data-interlude-phase-step={phaseStep}
+        data-interlude-phase-total={phaseTotal}
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
@@ -820,12 +970,14 @@ export function TickerInterludeOverlay({
   }
 
   // DESIGN 5: Cinta Deportiva TV (sweeps in horizontally from right edge like broadcast bug)
-  if (designId === 'split-ribbon') {
+  if (activeDesignId === 'split-ribbon') {
     return (
       <div
         key={nonce}
         data-interlude-design="split-ribbon"
         data-interlude-position="ticker"
+        data-interlude-phase-step={phaseStep}
+        data-interlude-phase-total={phaseTotal}
         data-interlude-size={size}
         data-interlude-show-title={String(showMeta)}
         data-interlude-audio-swap={String(playPromoAudio)}
@@ -877,6 +1029,8 @@ export function TickerInterludeOverlay({
       key={nonce}
       data-interlude-design="orbit-capsule"
       data-interlude-position="ticker"
+      data-interlude-phase-step={phaseStep}
+      data-interlude-phase-total={phaseTotal}
       data-interlude-size={size}
       data-interlude-show-title={String(showMeta)}
       data-interlude-audio-swap={String(playPromoAudio)}

@@ -30,6 +30,7 @@ import {
   STREAM_QUALITY_OPTIONS,
   TICKER_FONT_OPTIONS,
   TICKER_INTERLUDE_DESIGNS,
+  TICKER_INTERLUDE_DESIGN_MODE_OPTIONS,
   TICKER_INTERLUDE_POSITION_OPTIONS,
   TICKER_INTERLUDE_SIZE_OPTIONS,
   TRANSPARENT_IMAGE_ACCEPT,
@@ -915,11 +916,11 @@ export default function StudioModal({
 
                   {/* Presentation Position, Size & TV-to-Promo Audio Takeover */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2.5">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
                         Posición donde aparece la promo
                       </p>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                         {TICKER_INTERLUDE_POSITION_OPTIONS.map((pos) => (
                           <button
                             key={pos.id}
@@ -984,6 +985,152 @@ export default function StudioModal({
                       </label>
                     </div>
                   </div>
+
+                  {/* Phase-Alternation Repetition Controls (when Position === 'alternate') */}
+                  {(config.tickerInterludePosition || 'ticker') === 'alternate' && (
+                    <div
+                      data-phase-alternation-panel
+                      className="rounded-xl border border-violet-400/40 bg-violet-500/10 p-3.5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-extrabold text-violet-200">
+                            Repeticiones por Fase (Antes de pasar a la otra posición)
+                          </p>
+                          <p className="text-[10px] text-slate-300/85">
+                            Define cuántas veces se reproduce la promo sobre el cintillo y cuántas en el centro antes de cambiar de fase automáticamente.
+                          </p>
+                        </div>
+                        <span className="rounded-full bg-violet-400/20 border border-violet-300/40 px-3 py-1 text-[10px] font-mono font-bold text-violet-100">
+                          {(config.tickerInterludeAltStartPhase || 'ticker') === 'center'
+                            ? `${config.tickerInterludeCenterReps || 1}× Centro → ${config.tickerInterludeTickerReps || 3}× Cintillo`
+                            : `${config.tickerInterludeTickerReps || 3}× Cintillo → ${config.tickerInterludeCenterReps || 1}× Centro`}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                        {/* Repetitions in Ticker Phase */}
+                        <div className="rounded-xl bg-black/35 border border-white/10 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-cyan-200">
+                              Fase Sobre cintillo
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={1}
+                                max={20}
+                                value={config.tickerInterludeTickerReps || 3}
+                                onChange={(e) =>
+                                  onChange({
+                                    ...config,
+                                    tickerInterludeTickerReps: Math.max(
+                                      1,
+                                      Math.min(20, Number(e.target.value) || 1)
+                                    ),
+                                  })
+                                }
+                                className="w-12 rounded-md bg-black/60 border border-cyan-400/40 px-1.5 py-0.5 text-center font-mono text-xs font-bold text-cyan-200"
+                              />
+                              <span className="text-[10px] text-slate-400">veces</span>
+                            </div>
+                          </div>
+                          <div className="flex gap-1">
+                            {[1, 2, 3, 5, 8].map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                onClick={() =>
+                                  onChange({ ...config, tickerInterludeTickerReps: n })
+                                }
+                                className={`flex-1 rounded-lg py-1 text-[10px] font-bold transition ${
+                                  (config.tickerInterludeTickerReps || 3) === n
+                                    ? 'bg-cyan-400 text-slate-950'
+                                    : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                                }`}
+                              >
+                                {n}×
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Repetitions in Center Phase */}
+                        <div className="rounded-xl bg-black/35 border border-white/10 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-emerald-200">
+                              Fase Centro de pantalla
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={1}
+                                max={20}
+                                value={config.tickerInterludeCenterReps || 1}
+                                onChange={(e) =>
+                                  onChange({
+                                    ...config,
+                                    tickerInterludeCenterReps: Math.max(
+                                      1,
+                                      Math.min(20, Number(e.target.value) || 1)
+                                    ),
+                                  })
+                                }
+                                className="w-12 rounded-md bg-black/60 border border-emerald-400/40 px-1.5 py-0.5 text-center font-mono text-xs font-bold text-emerald-200"
+                              />
+                              <span className="text-[10px] text-slate-400">veces</span>
+                            </div>
+                          </div>
+                          <div className="flex gap-1">
+                            {[1, 2, 3, 5].map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                onClick={() =>
+                                  onChange({ ...config, tickerInterludeCenterReps: n })
+                                }
+                                className={`flex-1 rounded-lg py-1 text-[10px] font-bold transition ${
+                                  (config.tickerInterludeCenterReps || 1) === n
+                                    ? 'bg-emerald-400 text-slate-950'
+                                    : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                                }`}
+                              >
+                                {n}×
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Starting Phase */}
+                        <div className="rounded-xl bg-black/35 border border-white/10 p-2.5 space-y-2">
+                          <span className="text-[11px] font-bold text-slate-200 block">
+                            Empezar primero en
+                          </span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {[
+                              { id: 'ticker', label: 'Cintillo' },
+                              { id: 'center', label: 'Centro' },
+                            ].map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() =>
+                                  onChange({ ...config, tickerInterludeAltStartPhase: st.id })
+                                }
+                                className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                                  (config.tickerInterludeAltStartPhase || 'ticker') === st.id
+                                    ? 'bg-violet-400 text-slate-950'
+                                    : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Timer, Interlude Duration, Source & Scope Controls */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1130,45 +1277,162 @@ export default function StudioModal({
                     </div>
                   </div>
 
-                  {/* 6 Creative Design Cards with LIVE Animated Action Preview! */}
-                  <div className="space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-200">
-                      Elige el Diseño Creativo (cada tarjeta muestra la acción real en vivo)
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {TICKER_INTERLUDE_DESIGNS.map((design, idx) => {
-                        const active =
-                          (config.tickerInterludeDesign || 'broadcast-riser') === design.id;
-                        return (
-                          <button
-                            key={design.id}
-                            type="button"
-                            onClick={() =>
-                              onChange({ ...config, tickerInterludeDesign: design.id })
-                            }
-                            className={`flex flex-col gap-2 rounded-2xl border p-3 text-left transition ${
-                              active
-                                ? 'border-cyan-400 bg-cyan-400/15 shadow-lg shadow-cyan-500/15'
-                                : 'border-white/10 bg-black/35 hover:bg-white/[0.08]'
-                            }`}
-                          >
-                            <TickerDesignActionPreview designId={design.id} active={active} />
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-xs font-extrabold text-white">
-                                {idx + 1}. {design.name}
-                              </span>
-                              <span className="rounded-full bg-cyan-400/20 border border-cyan-400/35 px-2 py-0.5 text-[9px] font-bold text-cyan-200 shrink-0">
-                                {design.actionTag}
-                              </span>
-                            </div>
-                            <p className="text-[10px] text-slate-300/85 leading-snug">
-                              {design.desc}
+                  {/* 6 Creative Design Cards + Design Alternation Mode */}
+                  {(() => {
+                    const designMode = config.tickerInterludeDesignMode || 'fixed';
+                    const isAlternatingDesigns = designMode === 'cycle' || designMode === 'random';
+                    const allIds = TICKER_INTERLUDE_DESIGNS.map((d) => d.id);
+                    const activePool =
+                      Array.isArray(config.tickerInterludeDesignPool) &&
+                      config.tickerInterludeDesignPool.length > 0
+                        ? config.tickerInterludeDesignPool
+                        : allIds;
+
+                    const toggleDesignInPool = (id) => {
+                      const exists = activePool.includes(id);
+                      if (exists && activePool.length <= 1) return; // keep at least 1 design active
+                      const nextPool = exists
+                        ? activePool.filter((d) => d !== id)
+                        : [...activePool, id];
+                      onChange({ ...config, tickerInterludeDesignPool: nextPool });
+                    };
+
+                    return (
+                      <div className="space-y-3">
+                        <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-200">
+                              Alternar forma de presentar el carrusel (Diseños)
                             </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                            {isAlternatingDesigns && (
+                              <div className="flex items-center gap-2">
+                                <span className="text-[10px] font-semibold text-emerald-200">
+                                  {activePool.length} de 6 en rotación
+                                </span>
+                                {activePool.length < allIds.length && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onChange({ ...config, tickerInterludeDesignPool: allIds })
+                                    }
+                                    className="rounded-lg bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-white/20"
+                                  >
+                                    Activar los 6
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                            {TICKER_INTERLUDE_DESIGN_MODE_OPTIONS.map((dm) => (
+                              <button
+                                key={dm.id}
+                                type="button"
+                                onClick={() =>
+                                  onChange({ ...config, tickerInterludeDesignMode: dm.id })
+                                }
+                                className={`rounded-xl border px-3 py-2 text-left transition ${
+                                  designMode === dm.id
+                                    ? 'border-cyan-400 bg-cyan-400/20 text-white'
+                                    : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                                }`}
+                              >
+                                <p className="text-xs font-bold">{dm.label}</p>
+                                <p className="text-[10px] text-slate-300/80 leading-snug mt-0.5">
+                                  {dm.desc}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+
+                          {isAlternatingDesigns && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                              <span className="text-[11px] text-slate-300">
+                                Cambiar de diseño cada cuántas repeticiones:
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {[1, 2, 3, 5].map((n) => (
+                                  <button
+                                    key={n}
+                                    type="button"
+                                    onClick={() =>
+                                      onChange({ ...config, tickerInterludeDesignReps: n })
+                                    }
+                                    className={`rounded-lg px-2.5 py-1 text-[10px] font-bold transition ${
+                                      (config.tickerInterludeDesignReps || 1) === n
+                                        ? 'bg-emerald-400 text-slate-950'
+                                        : 'bg-white/8 text-slate-200 hover:bg-white/15'
+                                    }`}
+                                  >
+                                    {n === 1 ? 'Cada 1×' : `Cada ${n}×`}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-200">
+                          {isAlternatingDesigns
+                            ? 'Selecciona qué diseños participan en la rotación (clic para activar/desactivar)'
+                            : 'Elige el Diseño Creativo (cada tarjeta muestra la acción real en vivo)'}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                          {TICKER_INTERLUDE_DESIGNS.map((design, idx) => {
+                            const active = isAlternatingDesigns
+                              ? activePool.includes(design.id)
+                              : (config.tickerInterludeDesign || 'broadcast-riser') === design.id;
+                            return (
+                              <button
+                                key={design.id}
+                                type="button"
+                                onClick={() => {
+                                  if (isAlternatingDesigns) {
+                                    toggleDesignInPool(design.id);
+                                  } else {
+                                    onChange({ ...config, tickerInterludeDesign: design.id });
+                                  }
+                                }}
+                                className={`flex flex-col gap-2 rounded-2xl border p-3 text-left transition ${
+                                  active
+                                    ? isAlternatingDesigns
+                                      ? 'border-emerald-400/75 bg-emerald-400/12 shadow-lg shadow-emerald-500/10'
+                                      : 'border-cyan-400 bg-cyan-400/15 shadow-lg shadow-cyan-500/15'
+                                    : 'border-white/10 bg-black/35 opacity-60 hover:opacity-100 hover:bg-white/[0.08]'
+                                }`}
+                              >
+                                <TickerDesignActionPreview designId={design.id} active={active} />
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-xs font-extrabold text-white">
+                                    {idx + 1}. {design.name}
+                                  </span>
+                                  {isAlternatingDesigns ? (
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[9px] font-bold shrink-0 ${
+                                        active
+                                          ? 'bg-emerald-400 text-slate-950'
+                                          : 'bg-white/10 text-slate-400'
+                                      }`}
+                                    >
+                                      {active ? '✓ En rotación' : 'Inactivo'}
+                                    </span>
+                                  ) : (
+                                    <span className="rounded-full bg-cyan-400/20 border border-cyan-400/35 px-2 py-0.5 text-[9px] font-bold text-cyan-200 shrink-0">
+                                      {design.actionTag}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-slate-300/85 leading-snug">
+                                  {design.desc}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}

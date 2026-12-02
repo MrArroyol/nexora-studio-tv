@@ -16,12 +16,18 @@ export default React.memo(function CommercialTicker({
   use24h = false,
   interludeEnabled = false,
   interludeDesign = 'broadcast-riser',
+  interludeDesignMode = 'fixed',
+  interludeDesignPool,
+  interludeDesignReps = 1,
   interludeIntervalSec = 30,
   interludeDurationSec = 10,
   interludeSource = 'both',
   interludeShowTitle = true,
   interludeSize = 'md',
   interludePosition = 'ticker',
+  interludeAltStartPhase = 'ticker',
+  interludeTickerReps = 3,
+  interludeCenterReps = 1,
   interludeSwapAudio = false,
   promos = [],
   galleryItems = [],
@@ -48,16 +54,22 @@ export default React.memo(function CommercialTicker({
 
   return (
     <div className="relative w-full shrink-0">
-      {/* Creative Interlude Stage (anchored above ticker OR center of TV screen) */}
+      {/* Creative Interlude Stage (anchored above ticker, center of TV screen, or phase-alternated) */}
       <TickerInterludeOverlay
         enabled={interludeEnabled}
         designId={interludeDesign}
+        designMode={interludeDesignMode}
+        designPool={interludeDesignPool}
+        designReps={interludeDesignReps}
         intervalSec={interludeIntervalSec}
         durationSec={interludeDurationSec}
         sourceMode={interludeSource}
         showTitle={interludeShowTitle}
         size={interludeSize}
         position={interludePosition}
+        altStartPhase={interludeAltStartPhase}
+        tickerReps={interludeTickerReps}
+        centerReps={interludeCenterReps}
         swapAudio={interludeSwapAudio}
         promos={promos}
         galleryItems={galleryItems}

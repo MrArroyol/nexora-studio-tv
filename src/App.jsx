@@ -952,12 +952,18 @@ export default function App() {
                   (config.tickerInterludeScope !== 'tv-only' || effectiveLayout === 'tv-only')
                 }
                 interludeDesign={config.tickerInterludeDesign || 'broadcast-riser'}
+                interludeDesignMode={config.tickerInterludeDesignMode || 'fixed'}
+                interludeDesignPool={config.tickerInterludeDesignPool}
+                interludeDesignReps={config.tickerInterludeDesignReps || 1}
                 interludeIntervalSec={config.tickerInterludeIntervalSec || 30}
                 interludeDurationSec={config.tickerInterludeDurationSec || 10}
                 interludeSource={config.tickerInterludeSource || 'both'}
                 interludeShowTitle={config.tickerInterludeShowTitle !== false}
                 interludeSize={config.tickerInterludeSize || 'md'}
                 interludePosition={config.tickerInterludePosition || 'ticker'}
+                interludeAltStartPhase={config.tickerInterludeAltStartPhase || 'ticker'}
+                interludeTickerReps={config.tickerInterludeTickerReps || 3}
+                interludeCenterReps={config.tickerInterludeCenterReps || 1}
                 interludeSwapAudio={Boolean(config.tickerInterludeSwapAudio)}
                 promos={config.promos}
                 galleryItems={config.galleryItems}
