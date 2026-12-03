@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import {
   CLOCK_WIDGET_STYLES,
+  GALLERY_COLLAGE_LAYOUTS,
+  GALLERY_SAMSUNG_ANIMATIONS,
   GALLERY_TRANSITIONS,
   TRANSPARENT_IMAGE_ACCEPT,
   USB_FOLDER_PRESETS,
@@ -31,6 +33,7 @@ import {
   isPromoSavedLocally,
 } from '../../lib/promoOptimizer';
 import { ClockDesignPreview } from '../ClockWidget';
+import { GalleryLayoutMiniPreview } from '../GalleryWidget';
 import { formatDateSpanish, useSelfTickingTime } from '../LiveClockText';
 import UsbFolderImporter from './UsbFolderImporter';
 import {
@@ -474,9 +477,9 @@ export default function WidgetsEditor({ config, onChange, weather }) {
               <Images className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-white">Widget de Galería Transparente (con Transiciones)</h3>
+              <h3 className="text-lg font-bold text-white">Widget de Galería Ultra (Collages · Bordes · Estilo Samsung)</h3>
               <p className="text-xs text-slate-400">
-                Muestra un carrusel flotante de imágenes PNG/WebP transparentes con transiciones suaves sobre el video.
+                6 diseños de collage modernos, tamaño ampliado hasta 880 px, esquinas redondeadas y animación inspirada en el menú inferior Samsung.
               </p>
             </div>
           </div>
@@ -492,35 +495,192 @@ export default function WidgetsEditor({ config, onChange, weather }) {
           </label>
         </div>
 
-        {/* Gallery Appearance Controls */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-          <div className="space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Transición</p>
-            <div className="grid grid-cols-2 gap-1.5">
-              {GALLERY_TRANSITIONS.map((tr) => (
+        {/* ULTRA COLLAGE LAYOUT PICKER (6 LIVE VISUAL CARDS) */}
+        <div className="rounded-2xl border border-emerald-400/25 bg-white/[0.03] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                Diseño de Galería / Collage (6 Estilos Ultra)
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Elige cómo se agrupan y rotan tus imágenes en pantalla. Todos los collages respetan el redondeo y la animación Samsung.
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl bg-black/45 border border-white/10 p-1 text-[10px] font-bold">
+              <button
+                type="button"
+                onClick={() => onChange({ ...config, galleryWidgetImageFit: 'contain' })}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  (config.galleryWidgetImageFit || 'contain') === 'contain'
+                    ? 'bg-emerald-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                PNG Completo
+              </button>
+              <button
+                type="button"
+                onClick={() => onChange({ ...config, galleryWidgetImageFit: 'cover' })}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  config.galleryWidgetImageFit === 'cover'
+                    ? 'bg-emerald-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Llenar Collage
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {GALLERY_COLLAGE_LAYOUTS.map((ly) => {
+              const selected = (config.galleryWidgetLayout || 'samsung-dock') === ly.id;
+              return (
                 <button
-                  key={tr.id}
+                  key={ly.id}
                   type="button"
-                  onClick={() => onChange({ ...config, galleryWidgetTransition: tr.id })}
-                  className={`rounded-lg py-1.5 px-2 text-[11px] font-semibold transition ${
-                    (config.galleryWidgetTransition || 'fade') === tr.id
-                      ? 'bg-emerald-400 text-slate-950'
-                      : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                  data-gallery-layout-option={ly.id}
+                  onClick={() => onChange({ ...config, galleryWidgetLayout: ly.id })}
+                  className={`flex flex-col gap-1.5 rounded-2xl border p-2.5 text-left transition ${
+                    selected
+                      ? 'border-emerald-400 bg-emerald-400/15 shadow-lg shadow-emerald-500/10'
+                      : 'border-white/10 bg-black/30 hover:border-white/25 hover:bg-white/[0.06]'
                   }`}
                 >
-                  {tr.name}
+                  <div className="rounded-xl bg-slate-950/80 border border-white/8 p-1.5">
+                    <GalleryLayoutMiniPreview
+                      layoutId={ly.id}
+                      radiusPx={config.galleryWidgetRadiusPx ?? 22}
+                      active={selected}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate text-xs font-bold text-white">{ly.name}</span>
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                        selected
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {ly.badge}
+                    </span>
+                  </div>
+                  <p className="text-[10px] leading-snug text-slate-400 line-clamp-2">{ly.desc}</p>
                 </button>
-              ))}
+              );
+            })}
+          </div>
+        </div>
+
+        {/* SAMSUNG SMART HUB BOTTOM-MENU ICON ANIMATION PICKER */}
+        <div className="rounded-2xl border border-cyan-400/25 bg-cyan-500/[0.05] p-4 space-y-2.5">
+          <div>
+            <p className="text-xs font-extrabold uppercase tracking-wider text-cyan-300">
+              Animación de Iconos · Inspiración Menú Inferior Samsung Smart TV
+            </p>
+            <p className="text-[11px] text-slate-300/85">
+              Efecto elástico de foco, elevación y brillo diagonal inspirado en la barra Smart Hub de pantallas Samsung (GPU liviano para Mi Box 3).
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            {GALLERY_SAMSUNG_ANIMATIONS.map((an) => {
+              const selected = (config.galleryWidgetSamsungAnim || 'samsung-hub') === an.id;
+              return (
+                <button
+                  key={an.id}
+                  type="button"
+                  data-gallery-anim-option={an.id}
+                  onClick={() => onChange({ ...config, galleryWidgetSamsungAnim: an.id })}
+                  className={`rounded-xl border p-2.5 text-left transition ${
+                    selected
+                      ? 'border-cyan-400 bg-cyan-400/20 text-white'
+                      : 'border-white/10 bg-black/30 text-slate-300 hover:border-white/25 hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <p className="text-[11px] font-bold">{an.name}</p>
+                  <p className="mt-0.5 text-[10px] leading-snug text-slate-400">{an.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Gallery Appearance Controls */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Transición</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {GALLERY_TRANSITIONS.map((tr) => (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    onClick={() => onChange({ ...config, galleryWidgetTransition: tr.id })}
+                    className={`rounded-lg py-1.5 px-2 text-[11px] font-semibold transition ${
+                      (config.galleryWidgetTransition || 'fade') === tr.id
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    {tr.name}
+                  </button>
+                ))}
+              </div>
+              <label className="inline-flex items-center gap-2 pt-1 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.galleryWidgetTransparentBg !== false}
+                  onChange={(e) => onChange({ ...config, galleryWidgetTransparentBg: e.target.checked })}
+                  className="h-3.5 w-3.5 accent-emerald-400"
+                />
+                <span>Sin fondo (100% transparente)</span>
+              </label>
             </div>
-            <label className="inline-flex items-center gap-2 pt-1 text-xs text-slate-200 cursor-pointer">
+
+            {/* Rounded Corners Control (0px - 56px) */}
+            <div className="rounded-xl bg-black/35 border border-cyan-400/25 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-cyan-200">Redondeo de esquinas</span>
+                <span className="font-mono font-bold text-cyan-300">
+                  {config.galleryWidgetRadiusPx ?? 22} px
+                </span>
+              </div>
               <input
-                type="checkbox"
-                checked={config.galleryWidgetTransparentBg !== false}
-                onChange={(e) => onChange({ ...config, galleryWidgetTransparentBg: e.target.checked })}
-                className="h-3.5 w-3.5 accent-emerald-400"
+                type="range"
+                data-gallery-radius-slider
+                min={0}
+                max={56}
+                step={2}
+                value={config.galleryWidgetRadiusPx ?? 22}
+                onChange={(e) =>
+                  onChange({ ...config, galleryWidgetRadiusPx: Number(e.target.value) })
+                }
+                className="w-full accent-cyan-400"
               />
-              <span>Sin fondo (100% transparente)</span>
-            </label>
+              <div className="flex gap-1">
+                {[
+                  { v: 0, label: 'Recto' },
+                  { v: 14, label: '14px' },
+                  { v: 24, label: '24px' },
+                  { v: 36, label: '36px' },
+                  { v: 52, label: '52px' },
+                ].map((opt) => (
+                  <button
+                    key={opt.v}
+                    type="button"
+                    onClick={() => onChange({ ...config, galleryWidgetRadiusPx: opt.v })}
+                    className={`flex-1 rounded-md py-0.5 text-[9px] font-bold transition ${
+                      (config.galleryWidgetRadiusPx ?? 22) === opt.v
+                        ? 'bg-cyan-400 text-slate-950'
+                        : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="space-y-2.5">
@@ -617,48 +777,82 @@ export default function WidgetsEditor({ config, onChange, weather }) {
             )}
           </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-[11px] text-slate-300">
-              <span>Transparencia</span>
-              <span className="font-mono text-emerald-200">{config.galleryWidgetOpacity || 78}%</span>
+          <div className="space-y-2.5">
+            <div>
+              <div className="flex items-center justify-between text-[11px] text-slate-300">
+                <span>Transparencia</span>
+                <span className="font-mono text-emerald-200">{config.galleryWidgetOpacity || 88}%</span>
+              </div>
+              <input
+                type="range"
+                min={15}
+                max={100}
+                step={5}
+                value={config.galleryWidgetOpacity || 88}
+                onChange={(e) => onChange({ ...config, galleryWidgetOpacity: Number(e.target.value) })}
+                className="w-full accent-emerald-400"
+              />
             </div>
-            <input
-              type="range"
-              min={15}
-              max={100}
-              step={5}
-              value={config.galleryWidgetOpacity || 78}
-              onChange={(e) => onChange({ ...config, galleryWidgetOpacity: Number(e.target.value) })}
-              className="w-full accent-emerald-400"
-            />
-            <div className="flex items-center justify-between text-[11px] text-slate-300">
-              <span>Tamaño</span>
-              <span className="font-mono text-emerald-200">{config.galleryWidgetSizePx || 210} px</span>
+
+            {/* Ultra Size Slider up to 880px (+520px more!) */}
+            <div className="rounded-xl bg-black/35 border border-emerald-400/25 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-emerald-200">Tamaño Ultra</span>
+                <span className="font-mono font-bold text-emerald-300">
+                  {config.galleryWidgetSizePx || 320} px
+                </span>
+              </div>
+              <input
+                type="range"
+                data-gallery-size-slider
+                min={110}
+                max={880}
+                step={10}
+                value={config.galleryWidgetSizePx || 320}
+                onChange={(e) => onChange({ ...config, galleryWidgetSizePx: Number(e.target.value) })}
+                className="w-full accent-emerald-400"
+              />
+              <div className="flex gap-1">
+                {[
+                  { v: 220, label: '220' },
+                  { v: 380, label: '380' },
+                  { v: 560, label: 'XL 560' },
+                  { v: 720, label: '720' },
+                  { v: 860, label: 'Mega' },
+                ].map((opt) => (
+                  <button
+                    key={opt.v}
+                    type="button"
+                    onClick={() => onChange({ ...config, galleryWidgetSizePx: opt.v })}
+                    className={`flex-1 rounded-md py-0.5 text-[9px] font-bold transition ${
+                      (config.galleryWidgetSizePx || 320) === opt.v
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <input
-              type="range"
-              min={110}
-              max={360}
-              step={10}
-              value={config.galleryWidgetSizePx || 210}
-              onChange={(e) => onChange({ ...config, galleryWidgetSizePx: Number(e.target.value) })}
-              className="w-full accent-emerald-400"
-            />
-            <div className="flex items-center justify-between text-[11px] text-slate-300">
-              <span>Cambio cada</span>
-              <span className="font-mono text-emerald-200">{config.galleryWidgetDurationSec || 6} seg</span>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] text-slate-300">
+                <span>Cambio cada</span>
+                <span className="font-mono text-emerald-200">{config.galleryWidgetDurationSec || 6} seg</span>
+              </div>
+              <input
+                type="range"
+                min={2}
+                max={30}
+                step={1}
+                value={config.galleryWidgetDurationSec || 6}
+                onChange={(e) =>
+                  onChange({ ...config, galleryWidgetDurationSec: Number(e.target.value) })
+                }
+                className="w-full accent-emerald-400"
+              />
             </div>
-            <input
-              type="range"
-              min={2}
-              max={30}
-              step={1}
-              value={config.galleryWidgetDurationSec || 6}
-              onChange={(e) =>
-                onChange({ ...config, galleryWidgetDurationSec: Number(e.target.value) })
-              }
-              className="w-full accent-emerald-400"
-            />
           </div>
         </div>
 

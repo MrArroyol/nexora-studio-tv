@@ -428,3 +428,125 @@ textarea:focus-visible,
 .mosaic-anim-spotlight {
   animation: mosaic-spotlight-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* Samsung Smart TV (Tizen Smart Hub Bottom Menu) Inspired Gallery Icon Animations
+   Pure GPU transform/opacity keyframes -> silky smooth on PC & Xiaomi Mi Box 3! */
+@keyframes samsung-tizen-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.82);
+  }
+  62% {
+    opacity: 1;
+    transform: translate3d(0, -7px, 0) scale(1.06);
+  }
+  82% {
+    transform: translate3d(0, 2px, 0) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes samsung-tizen-focus-bounce {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.94);
+  }
+  52% {
+    transform: translate3d(0, -10px, 0) scale(1.07);
+  }
+  78% {
+    transform: translate3d(0, -4px, 0) scale(1.03);
+  }
+  100% {
+    transform: translate3d(0, -6px, 0) scale(1.05);
+  }
+}
+
+@keyframes samsung-tizen-wave {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  18% {
+    transform: translate3d(0, -10px, 0) scale(1.065);
+  }
+  34% {
+    transform: translate3d(0, 2px, 0) scale(0.99);
+  }
+  46% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes samsung-tizen-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0);
+  }
+}
+
+@keyframes samsung-sheen-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-140%, 0, 0) skewX(-22deg);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(210%, 0, 0) skewX(-22deg);
+  }
+}
+
+.samsung-tile-pop {
+  will-change: transform, opacity;
+  animation: samsung-tizen-pop 0.56s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.samsung-tile-focus {
+  will-change: transform;
+  animation: samsung-tizen-focus-bounce 0.58s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.samsung-tile-wave {
+  will-change: transform;
+  animation: samsung-tizen-wave 3.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+.samsung-tile-float {
+  will-change: transform;
+  animation: samsung-tizen-float 4.2s ease-in-out infinite;
+}
+
+.samsung-sheen-bar {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 100%
+  );
+  animation: samsung-sheen-sweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.samsung-focus-ring {
+  box-shadow:
+    0 0 0 2.5px rgba(255, 255, 255, 0.92),
+    0 12px 28px rgba(0, 0, 0, 0.65),
+    0 0 22px rgb(var(--nexora-accent-rgb) / 0.45);
+}
+
+.perf-mode .samsung-focus-ring {
+  box-shadow: 0 0 0 2.5px rgba(255, 255, 255, 0.92) !important;
+}
+
+.perf-mode .samsung-sheen-bar {
+  display: none !important;
+}

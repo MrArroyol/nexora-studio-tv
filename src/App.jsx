@@ -988,9 +988,13 @@ export default function App() {
             <GalleryWidget
               enabled={Boolean(config.galleryWidgetEnabled)}
               items={config.galleryItems}
+              layout={config.galleryWidgetLayout || 'samsung-dock'}
               position={config.galleryWidgetPosition}
               centerOffset={config.galleryWidgetCenterOffset || 0}
               sizePx={config.galleryWidgetSizePx}
+              radiusPx={config.galleryWidgetRadiusPx ?? 22}
+              samsungAnim={config.galleryWidgetSamsungAnim || 'samsung-hub'}
+              imageFit={config.galleryWidgetImageFit || 'contain'}
               opacity={config.galleryWidgetOpacity}
               durationSec={config.galleryWidgetDurationSec}
               transition={config.galleryWidgetTransition}

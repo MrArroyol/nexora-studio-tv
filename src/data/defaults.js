@@ -187,6 +187,73 @@ export const GALLERY_TRANSITIONS = [
   { id: 'flip', name: 'Giro 3D (Flip)' },
 ];
 
+export const GALLERY_COLLAGE_LAYOUTS = [
+  {
+    id: 'single',
+    name: 'Clásico Protagonista',
+    badge: '1 Imagen',
+    desc: 'Una imagen grande protagonista con esquinas redondeadas y animación suave',
+  },
+  {
+    id: 'samsung-dock',
+    name: 'Dock Samsung Tizen',
+    badge: '3–4 Iconos',
+    desc: 'Barra estilo menú inferior Samsung Smart TV: la tarjeta activa salta con foco y brillo',
+  },
+  {
+    id: 'bento-hero',
+    name: 'Collage Bento Ultra',
+    badge: '1 + 2 Grid',
+    desc: 'Composición moderna con 1 tarjeta principal grande y 2 miniaturas laterales rotativas',
+  },
+  {
+    id: 'mosaic-2x2',
+    name: 'Mosaico 2×2 Pro',
+    badge: '4 Tarjetas',
+    desc: 'Cuadrícula moderna de 4 imágenes que rotan e intercalan posiciones automáticamente',
+  },
+  {
+    id: 'polaroid-fan',
+    name: 'Abanico 3D',
+    badge: '3 Capas',
+    desc: 'Tarjeta central protagonista elevada con 2 tarjetas laterales inclinadas en abanico',
+  },
+  {
+    id: 'vertical-stack',
+    name: 'Tira Vertical Pro',
+    badge: '3 Columna',
+    desc: 'Columna moderna de 3 tarjetas con foco destacado en el centro, ideal para laterales',
+  },
+];
+
+export const GALLERY_SAMSUNG_ANIMATIONS = [
+  {
+    id: 'samsung-hub',
+    name: 'Samsung Smart Hub',
+    desc: 'Entrada elástica desde abajo + elevación de foco + brillo diagonal estilo menú Samsung',
+  },
+  {
+    id: 'samsung-wave',
+    name: 'Onda Dock Samsung',
+    desc: 'Ola rítmica escalonada de izquierda a derecha en cada tarjeta del collage',
+  },
+  {
+    id: 'samsung-pop',
+    name: 'Rebote Tizen',
+    desc: 'Brote elástico rápido tipo icono Samsung al abrir o cambiar imagen',
+  },
+  {
+    id: 'float-zen',
+    name: 'Flotación Suave',
+    desc: 'Movimiento flotante elegante y continuo sin sobresaltos',
+  },
+  {
+    id: 'none',
+    name: 'Sin animación extra',
+    desc: 'Solo aplica la transición seleccionada arriba',
+  },
+];
+
 export const MOSAIC_MOTION_OPTIONS = [
   {
     id: 'cascade',
@@ -1475,12 +1542,16 @@ export const DEFAULT_CONFIG = {
   clockWidgetOpacity: 88,
   clockWidgetShowSeconds: true,
 
-  // Transparent Floating Gallery Widget with smooth transitions
+  // Ultra Modern Floating Gallery & Collage Widget with Samsung Smart Hub animations
   galleryWidgetEnabled: false,
+  galleryWidgetLayout: 'samsung-dock', // 'single' | 'samsung-dock' | 'bento-hero' | 'mosaic-2x2' | 'polaroid-fan' | 'vertical-stack'
   galleryWidgetPosition: 'bottom-left', // 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center'
   galleryWidgetCenterOffset: 0, // 0% (corner) -> 100% (pulled progressively closer to center)
-  galleryWidgetSizePx: 210,
-  galleryWidgetOpacity: 78,
+  galleryWidgetSizePx: 320, // 110px -> 880px (+520px beyond previous 360px cap!)
+  galleryWidgetRadiusPx: 22, // 0px -> 56px rounded corners on cards & images
+  galleryWidgetSamsungAnim: 'samsung-hub', // 'samsung-hub' | 'samsung-wave' | 'samsung-pop' | 'float-zen' | 'none'
+  galleryWidgetImageFit: 'contain', // 'contain' (transparent PNGs full) | 'cover' (edge-to-edge collage photos)
+  galleryWidgetOpacity: 88,
   galleryWidgetDurationSec: 6,
   galleryWidgetTransition: 'fade', // 'fade' | 'slide' | 'zoom' | 'flip'
   galleryWidgetTransparentBg: true,
