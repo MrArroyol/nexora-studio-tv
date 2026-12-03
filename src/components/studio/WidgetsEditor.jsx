@@ -13,10 +13,12 @@ import {
   Images,
   Link2,
   Plus,
+  RefreshCw,
   Store,
   Tag,
   Trash2,
   Upload,
+  Usb,
 } from 'lucide-react';
 import {
   CLOCK_WIDGET_STYLES,
@@ -30,8 +32,14 @@ import { deleteMediaFile, formatBytes, saveMediaFile } from '../../lib/mediaDb';
 import {
   deleteNativeMediaIfAny,
   downloadMediaToSystem,
+  hasNativeUsbMediaBridge,
   isPromoSavedLocally,
 } from '../../lib/promoOptimizer';
+import {
+  buildUsbFingerprint,
+  mergeSyncedGalleryItems,
+  syncGalleryFromUsb,
+} from '../../lib/usbGallerySync';
 import { ClockDesignPreview } from '../ClockWidget';
 import { GalleryLayoutMiniPreview } from '../GalleryWidget';
 import { formatDateSpanish, useSelfTickingTime } from '../LiveClockText';
@@ -57,12 +65,56 @@ export default function WidgetsEditor({ config, onChange, weather }) {
   const [titleInput, setTitleInput] = useState('');
   const [urlSaveLocal, setUrlSaveLocal] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [usbSyncBusy, setUsbSyncBusy] = useState(false);
   const [downloadingId, setDownloadingId] = useState('');
   const [feedback, setFeedback] = useState('');
 
   const showMsg = (msg) => {
     setFeedback(msg);
     setTimeout(() => setFeedback(''), 5500);
+  };
+
+  const handleManualUsbGallerySync = async () => {
+    if (usbSyncBusy) return;
+    setUsbSyncBusy(true);
+    try {
+      const folder = config.galleryUsbFolder || USB_FOLDER_PRESETS.gallery;
+      const res = await syncGalleryFromUsb({
+        currentItems: config.galleryItems || [],
+        folder,
+        exactOnly: true,
+        yieldMs: 12,
+      });
+      if (!res.ok) {
+        showMsg(res.error || 'No se pudo leer la memoria USB.');
+        return;
+      }
+      if (res.addedItems.length > 0) {
+        const merged = mergeSyncedGalleryItems(config.galleryItems || [], res.addedItems);
+        onChange({
+          ...config,
+          galleryWidgetEnabled: true,
+          galleryItems: merged.nextItems,
+        });
+        const skipTxt =
+          res.skippedExisting > 0
+            ? ` (${res.skippedExisting} ya existían — 0 duplicados)`
+            : ' (0 duplicados)';
+        showMsg(
+          `¡USB sincronizada! Se agregaron ${merged.addedItems.length} imagen(es) nueva(s) desde USB:/${folder}${skipTxt}.`
+        );
+      } else if (res.skippedExisting > 0) {
+        showMsg(
+          `Galería al día: las ${res.skippedExisting} imagen(es) de USB:/${folder} ya estaban cargadas (0 duplicados).`
+        );
+      } else {
+        showMsg(
+          `No se encontraron imágenes en USB:/${folder} ni en USB:/galeria. Coloca tus PNG/JPG en esa carpeta y vuelve a sincronizar.`
+        );
+      }
+    } finally {
+      setUsbSyncBusy(false);
+    }
   };
 
   const externalGalleryItems = (config.galleryItems || []).filter(
@@ -148,23 +200,35 @@ export default function WidgetsEditor({ config, onChange, weather }) {
     if (files.length === 0) return;
     setBusy(true);
     try {
-      const created = [];
+      const candidates = [];
       for (const file of files) {
         const saved = await saveMediaFile(file, 'gallery');
-        created.push({
+        candidates.push({
           id: `gal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           title: file.name.replace(/\.[^.]+$/, ''),
           mediaId: saved.id,
+          localSizeBytes: saved.size || file.size || 0,
+          usbFileName: file.name,
+          usbFingerprint: buildUsbFingerprint(file.name, saved.size || file.size || 0),
           url: '',
           enabled: true,
         });
       }
-      onChange({
-        ...config,
-        galleryWidgetEnabled: true,
-        galleryItems: [...created, ...(config.galleryItems || [])],
-      });
-      showMsg(`Se agregaron ${created.length} imagen(es) transparentes a la galería y se activó el widget.`);
+      const merged = mergeSyncedGalleryItems(config.galleryItems || [], candidates);
+      if (merged.addedItems.length > 0) {
+        onChange({
+          ...config,
+          galleryWidgetEnabled: true,
+          galleryItems: merged.nextItems,
+        });
+        const dupNote =
+          merged.skippedCount > 0 ? ` (${merged.skippedCount} duplicado(s) omitidos)` : '';
+        showMsg(
+          `Se agregaron ${merged.addedItems.length} imagen(es) a la galería y se activó el widget${dupNote}.`
+        );
+      } else {
+        showMsg('Todas las imágenes seleccionadas ya existían en la galería (0 duplicados).');
+      }
     } catch {
       showMsg('Error al guardar imágenes en la memoria local.');
     } finally {
@@ -884,7 +948,17 @@ export default function WidgetsEditor({ config, onChange, weather }) {
 
         {/* Upload PNGs or Add Image URL */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <label className="cursor-pointer flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-400/40 bg-emerald-400/[0.06] p-4 text-xs font-bold text-emerald-100 hover:bg-emerald-400/[0.12] transition">
+          <label
+            tabIndex={0}
+            role="button"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.currentTarget.querySelector('input[type="file"]')?.click();
+              }
+            }}
+            className="cursor-pointer flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-400/40 bg-emerald-400/[0.06] p-4 text-xs font-bold text-emerald-100 hover:bg-emerald-400/[0.12] transition"
+          >
             <Upload className="h-4 w-4 text-emerald-300" />
             <span>{busy ? 'Guardando...' : 'Subir imágenes SIN FONDO (PNG · WebP · SVG · GIF)'}</span>
             <input
@@ -934,41 +1008,95 @@ export default function WidgetsEditor({ config, onChange, weather }) {
           </form>
         </div>
 
+        {/* Automatic USB Startup Sync Card (Zero Duplicates) */}
+        <div className="rounded-2xl border border-cyan-400/35 bg-cyan-500/[0.07] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-cyan-400/20 text-cyan-300">
+                <Usb className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-white">
+                  Auto-carga desde USB al iniciar la app (0 duplicados)
+                </p>
+                <p className="text-[11px] text-slate-300/85">
+                  Al abrir Nexora TV, lee automáticamente <code className="text-cyan-200">USB:/{config.galleryUsbFolder || USB_FOLDER_PRESETS.gallery}</code> (o <code className="text-cyan-200">USB:/galeria</code>), copia solo las fotos nuevas al almacenamiento interno y omite cualquier duplicado.
+                </p>
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 rounded-xl bg-black/40 border border-cyan-400/35 px-3 py-1.5 text-xs font-bold text-cyan-100 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                data-gallery-usb-autosync
+                checked={config.galleryUsbAutoSyncOnStart !== false}
+                onChange={(e) =>
+                  onChange({ ...config, galleryUsbAutoSyncOnStart: e.target.checked })
+                }
+                className="h-4 w-4 accent-cyan-400"
+              />
+              <span>Activar al iniciar</span>
+            </label>
+          </div>
+
+          {hasNativeUsbMediaBridge() && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-cyan-200/85">
+                Verificación automática por huella SHA-1 de archivo, nombre y tamaño.
+              </span>
+              <button
+                type="button"
+                data-gallery-usb-sync-now
+                disabled={usbSyncBusy}
+                onClick={handleManualUsbGallerySync}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-cyan-300 disabled:opacity-50 transition"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${usbSyncBusy ? 'animate-spin' : ''}`} />
+                <span>{usbSyncBusy ? 'Sincronizando USB...' : 'Sincronizar USB ahora (sin duplicados)'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
         {/* USB Specific-Folder Importer for Gallery Transparent PNGs */}
         <UsbFolderImporter
           defaultFolder={USB_FOLDER_PRESETS.gallery}
+          folderValue={config.galleryUsbFolder ?? USB_FOLDER_PRESETS.gallery}
+          onFolderChange={(val) => onChange({ ...config, galleryUsbFolder: val })}
           filter="image"
           storageKind="gallery"
           accentColor="emerald"
           onImportedItems={(imported) => {
-            const created = imported.map((it) => ({
-              id: `gal_usb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              title: it.title || 'Imagen galería',
-              mediaId: it.mediaId || '',
-              localNativePath: it.localNativePath || '',
-              localSizeBytes: it.localSizeBytes || 0,
-              url: '',
-              enabled: true,
-            }));
-            onChange({
-              ...config,
-              galleryWidgetEnabled: true,
-              galleryItems: [...created, ...(config.galleryItems || [])],
-            });
-            showMsg(
-              `Se importaron ${created.length} imagen(es) de galería desde USB al almacenamiento permanente.`
-            );
+            const merged = mergeSyncedGalleryItems(config.galleryItems || [], imported);
+            if (merged.addedItems.length > 0) {
+              onChange({
+                ...config,
+                galleryWidgetEnabled: true,
+                galleryItems: merged.nextItems,
+              });
+              const dupNote =
+                merged.skippedCount > 0
+                  ? ` (${merged.skippedCount} ya existían — 0 duplicados)`
+                  : ' (0 duplicados)';
+              showMsg(
+                `Se importaron ${merged.addedItems.length} imagen(es) nuevas de galería desde USB${dupNote}.`
+              );
+            } else {
+              showMsg(
+                `Esas ${merged.skippedCount || imported.length} imagen(es) ya estaban en tu galería (0 duplicados).`
+              );
+            }
           }}
         />
 
-        {/* Gallery Items List */}
-        <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+        {/* Gallery Items List (no inner overflow trap so TV remote D-Pad always scrolls cleanly to the very last button) */}
+        <div className="space-y-1.5" data-gallery-items-list>
           {(config.galleryItems || []).map((item, idx) => {
             const isLocal = isPromoSavedLocally(item);
             const isExternalHttp = Boolean(item.url && /^https?:\/\//i.test(item.url) && !isLocal);
             return (
               <div
                 key={item.id}
+                data-gallery-item-row={idx}
                 className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
                   item.enabled === false
                     ? 'border-white/5 bg-white/[0.02] opacity-55'
@@ -995,7 +1123,9 @@ export default function WidgetsEditor({ config, onChange, weather }) {
                     {isLocal
                       ? item.url?.startsWith('data:')
                         ? 'Imagen integrada (local)'
-                        : 'Imagen guardada permanentemente en el sistema (0 Wi-Fi)'
+                        : item.usbSourcePath
+                          ? `USB sincronizada (${item.usbFileName || item.title}) · sin duplicados`
+                          : 'Imagen guardada permanentemente en el sistema (0 Wi-Fi)'
                       : 'Imagen externa — guárdala en el sistema para evitar cortes'}
                   </p>
                 </div>
@@ -1012,32 +1142,40 @@ export default function WidgetsEditor({ config, onChange, weather }) {
                       <span>{downloadingId === item.id ? 'Bajando...' : 'Guardar'}</span>
                     </button>
                   )}
-                <button
-                  type="button"
-                  onClick={() => toggleGalleryItem(item.id)}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/8 text-slate-200 hover:bg-white/15"
-                >
-                  {item.enabled === false ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5 text-emerald-300" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => moveGalleryItem(idx, -1)}
-                  disabled={idx === 0}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/8 text-slate-300 disabled:opacity-30"
-                >
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => moveGalleryItem(idx, 1)}
-                  disabled={idx === (config.galleryItems || []).length - 1}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/8 text-slate-300 disabled:opacity-30"
-                >
-                  <ArrowDown className="h-3.5 w-3.5" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleGalleryItem(item.id)}
+                    aria-label={item.enabled === false ? 'Mostrar imagen' : 'Ocultar imagen'}
+                    title={item.enabled === false ? 'Mostrar imagen' : 'Ocultar imagen'}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/8 text-slate-200 hover:bg-white/15"
+                  >
+                    {item.enabled === false ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5 text-emerald-300" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveGalleryItem(idx, -1)}
+                    disabled={idx === 0}
+                    aria-label={`Subir ${item.title || 'imagen'}`}
+                    title="Subir"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/8 text-slate-300 disabled:opacity-30"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveGalleryItem(idx, 1)}
+                    disabled={idx === (config.galleryItems || []).length - 1}
+                    aria-label={`Bajar ${item.title || 'imagen'}`}
+                    title="Bajar"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/8 text-slate-300 disabled:opacity-30"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => removeGalleryItem(item)}
+                    aria-label={`Eliminar ${item.title || 'imagen'}`}
+                    title="Eliminar"
                     className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/30"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

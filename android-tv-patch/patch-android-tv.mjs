@@ -135,6 +135,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private boolean bridgeAttached = false;
+    private volatile boolean modalOpen = false;
     private final ExecutorService downloadExecutor = Executors.newSingleThreadExecutor();
     private final ConcurrentHashMap<String, JSONObject> downloadJobs = new ConcurrentHashMap<>();
 
@@ -189,11 +190,29 @@ public class MainActivity extends BridgeActivity {
             settings.setDatabaseEnabled(true);
             settings.setAllowFileAccess(true);
             settings.setAllowContentAccess(true);
+            webView.setFocusable(true);
+            webView.setFocusableInTouchMode(true);
+            webView.requestFocus();
             if (!bridgeAttached) {
                 webView.addJavascriptInterface(new NexoraNativeBridge(), "NexoraNative");
                 bridgeAttached = true;
             }
         }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (modalOpen && getBridge() != null && getBridge().getWebView() != null) {
+            final WebView webView = getBridge().getWebView();
+            webView.post(new Runnable() {
+                @Override
+                public void run() {
+                    webView.evaluateJavascript("window.__nexoraCloseTopModal && window.__nexoraCloseTopModal()", null);
+                }
+            });
+            return;
+        }
+        super.onBackPressed();
     }
 
     private void enterImmersiveMode() {
@@ -209,6 +228,11 @@ public class MainActivity extends BridgeActivity {
     }
 
     public class NexoraNativeBridge {
+        @JavascriptInterface
+        public void setModalOpen(boolean open) {
+            modalOpen = open;
+        }
+
         @JavascriptInterface
         public String fetchText(String rawUrl) {
             JSONObject out = new JSONObject();
@@ -613,26 +637,66 @@ public class MainActivity extends BridgeActivity {
             List<String> scanSources = new ArrayList<>();
             List<Boolean> scanExact = new ArrayList<>();
 
-            // 1. Mounted USB drives under /storage/ (priority!)
-            File storageRoot = new File("/storage");
-            File[] volumes = storageRoot.listFiles();
-            if (volumes != null) {
-                for (File vol : volumes) {
+            // Helper: resolve subfolder case-insensitively on FAT32/exFAT/ext4 USB volumes
+            // (so "NexoraTV/galeria", "NEXORATV/Galeria", or "galeria" all match reliably!)
+            // 1. Mounted USB drives under /storage/ and /mnt/media_rw/ (priority!)
+            List<File> usbVolumes = new ArrayList<>();
+            File[] storageVols = new File("/storage").listFiles();
+            if (storageVols != null) {
+                for (File vol : storageVols) {
                     String vName = vol.getName();
-                    if (!vol.isDirectory() || "self".equals(vName) || "emulated".equals(vName)) continue;
-                    rootsArr.put("USB:" + vol.getAbsolutePath());
-                    if (!cleanSub.isEmpty()) {
-                        scanDirs.add(new File(vol, cleanSub));
+                    if (vol.isDirectory() && !"self".equals(vName) && !"emulated".equals(vName)) {
+                        usbVolumes.add(vol);
+                    }
+                }
+            }
+            File[] mediaRwVols = new File("/mnt/media_rw").listFiles();
+            if (mediaRwVols != null) {
+                for (File vol : mediaRwVols) {
+                    if (vol.isDirectory() && vol.canRead()) {
+                        usbVolumes.add(vol);
+                    }
+                }
+            }
+            for (File vol : usbVolumes) {
+                String vName = vol.getName();
+                rootsArr.put("USB:" + vol.getAbsolutePath());
+                if (!cleanSub.isEmpty()) {
+                    File resolvedSub = resolveCaseInsensitiveDir(vol, cleanSub);
+                    if (resolvedSub != null) {
+                        scanDirs.add(resolvedSub);
                         scanSources.add("USB (" + vName + ")");
                         scanExact.add(true);
                     }
-                    scanDirs.add(new File(vol, "NexoraTV"));
+                    // Also check direct leaf folder at USB root (e.g. USB:/galeria or USB:/Galeria)
+                    int lastSlash = cleanSub.lastIndexOf('/');
+                    String leaf = lastSlash >= 0 ? cleanSub.substring(lastSlash + 1) : cleanSub;
+                    if (!leaf.isEmpty() && !leaf.equalsIgnoreCase(cleanSub)) {
+                        File leafDir = resolveCaseInsensitiveDir(vol, leaf);
+                        if (leafDir != null) {
+                            scanDirs.add(leafDir);
+                            scanSources.add("USB (" + vName + ")");
+                            scanExact.add(true);
+                        }
+                    }
+                    if ("galeria".equalsIgnoreCase(leaf)) {
+                        File altEn = resolveCaseInsensitiveDir(vol, "gallery");
+                        if (altEn != null) {
+                            scanDirs.add(altEn);
+                            scanSources.add("USB (" + vName + ")");
+                            scanExact.add(true);
+                        }
+                    }
+                }
+                File nexoraDir = resolveCaseInsensitiveDir(vol, "NexoraTV");
+                if (nexoraDir != null) {
+                    scanDirs.add(nexoraDir);
                     scanSources.add("USB (" + vName + ")");
                     scanExact.add(cleanSub.isEmpty());
-                    scanDirs.add(vol);
-                    scanSources.add("USB (" + vName + ")");
-                    scanExact.add(false);
                 }
+                scanDirs.add(vol);
+                scanSources.add("USB (" + vName + ")");
+                scanExact.add(false);
             }
 
             // 2. Internal storage (/sdcard/) specific folder + Download
@@ -640,13 +704,19 @@ public class MainActivity extends BridgeActivity {
             if (internal != null && internal.exists()) {
                 rootsArr.put("Interno:" + internal.getAbsolutePath());
                 if (!cleanSub.isEmpty()) {
-                    scanDirs.add(new File(internal, cleanSub));
-                    scanSources.add("Memoria Interna");
-                    scanExact.add(true);
+                    File intSub = resolveCaseInsensitiveDir(internal, cleanSub);
+                    if (intSub != null) {
+                        scanDirs.add(intSub);
+                        scanSources.add("Memoria Interna");
+                        scanExact.add(true);
+                    }
                 }
-                scanDirs.add(new File(internal, "NexoraTV"));
-                scanSources.add("Memoria Interna");
-                scanExact.add(false);
+                File intNexora = resolveCaseInsensitiveDir(internal, "NexoraTV");
+                if (intNexora != null) {
+                    scanDirs.add(intNexora);
+                    scanSources.add("Memoria Interna");
+                    scanExact.add(false);
+                }
                 scanDirs.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
                 scanSources.add("Descargas");
                 scanExact.add(false);
@@ -703,10 +773,67 @@ public class MainActivity extends BridgeActivity {
             return result.toString();
         }
 
+        private File resolveCaseInsensitiveDir(File root, String relPath) {
+            if (root == null || !root.exists() || !root.isDirectory()) return null;
+            if (relPath == null || relPath.isEmpty()) return root;
+            File direct = new File(root, relPath);
+            if (direct.exists() && direct.isDirectory()) return direct;
+            String[] parts = relPath.split("/");
+            File cur = root;
+            for (String part : parts) {
+                if (part == null || part.isEmpty()) continue;
+                File nextDirect = new File(cur, part);
+                if (nextDirect.exists() && nextDirect.isDirectory()) {
+                    cur = nextDirect;
+                    continue;
+                }
+                File[] children = cur.listFiles();
+                File matched = null;
+                if (children != null) {
+                    for (File c : children) {
+                        if (c.isDirectory() && c.getName().equalsIgnoreCase(part)) {
+                            matched = c;
+                            break;
+                        }
+                    }
+                }
+                if (matched == null) return null;
+                cur = matched;
+            }
+            return cur;
+        }
+
+        private String computeFastFileFingerprint(File src) throws Exception {
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            long len = src.length();
+            md.update(String.valueOf(len).getBytes(StandardCharsets.UTF_8));
+            int sampleSize = 65536;
+            byte[] buf = new byte[sampleSize];
+            java.io.RandomAccessFile raf = new java.io.RandomAccessFile(src, "r");
+            try {
+                int headRead = raf.read(buf, 0, (int) Math.min(sampleSize, len));
+                if (headRead > 0) md.update(buf, 0, headRead);
+                if (len > sampleSize) {
+                    raf.seek(Math.max(0, len - sampleSize));
+                    int tailRead = raf.read(buf, 0, sampleSize);
+                    if (tailRead > 0) md.update(buf, 0, tailRead);
+                }
+            } finally {
+                raf.close();
+            }
+            byte[] digest = md.digest();
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        }
+
         /**
          * Copies a file from USB / internal folder permanently into getFilesDir()/nexora_media/
          * preserving exact lossless binary bytes (100% transparent PNG/WebP/SVG/GIF alpha channel).
-         * User can safely unplug the USB drive afterward!
+         * Uses content-based fast fingerprint (size + head/tail 64KB SHA-1) so identical files are
+         * NEVER duplicated across reboots or different USB mount points!
          */
         @JavascriptInterface
         public String importUsbFileToSystem(String sourcePath) {
@@ -728,13 +855,14 @@ public class MainActivity extends BridgeActivity {
                 String lower = name.toLowerCase();
                 int dot = lower.lastIndexOf('.');
                 String ext = dot >= 0 ? lower.substring(dot) : ".png";
-                String hash = computeSha1(src.getAbsolutePath() + "_" + src.length() + "_" + src.lastModified());
+                String contentHash = computeFastFileFingerprint(src);
 
                 File dir = getPermanentMediaDir();
-                File target = new File(dir, hash + ext);
-                File tmp = new File(dir, hash + ext + ".tmp");
+                File target = new File(dir, "usb_" + contentHash + ext);
+                File tmp = new File(dir, "usb_" + contentHash + ext + ".tmp");
 
-                if (!target.exists() || target.length() != src.length()) {
+                boolean alreadyCached = target.exists() && target.length() == src.length();
+                if (!alreadyCached) {
                     FileInputStream fis = new FileInputStream(src);
                     FileOutputStream fos = new FileOutputStream(tmp);
                     byte[] buf = new byte[32768];
@@ -754,6 +882,8 @@ public class MainActivity extends BridgeActivity {
 
                 out.put("ok", true);
                 out.put("path", target.getAbsolutePath());
+                out.put("contentHash", contentHash);
+                out.put("alreadyCached", alreadyCached);
                 out.put("name", name);
                 out.put("size", target.length());
                 out.put("mime", guessMimeFromExt(ext));

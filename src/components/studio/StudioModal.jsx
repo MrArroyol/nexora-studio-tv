@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDownToLine,
+  ArrowUpToLine,
   Check,
   Clock,
   CloudDownload,
@@ -54,6 +56,7 @@ import {
 import SourcesEditor from './SourcesEditor';
 import PromosEditor from './PromosEditor';
 import WidgetsEditor from './WidgetsEditor';
+import { focusFirstInScope, scrollAndFocusEdge } from '../../lib/tvRemoteNav';
 
 const TABS = [
   { id: 'layouts', label: 'Diseños', icon: LayoutGrid },
@@ -94,6 +97,24 @@ export default function StudioModal({
   const [nativeThemeFiles, setNativeThemeFiles] = useState([]);
   const [edgeApiResult, setEdgeApiResult] = useState(null);
   const [edgeApiBusy, setEdgeApiBusy] = useState(false);
+  const modalRef = useRef(null);
+  const contentRef = useRef(null);
+
+  // Reset content scroll when switching tabs and focus first logical item when modal opens
+  useEffect(() => {
+    if (!openTab) return undefined;
+    if (contentRef.current) {
+      contentRef.current.scrollTop = 0;
+    }
+    const raf = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const inModal = active && modalRef.current && modalRef.current.contains(active);
+      if (!inModal && modalRef.current) {
+        focusFirstInScope(modalRef.current);
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [openTab]);
 
   if (!openTab) return null;
 
@@ -263,11 +284,16 @@ export default function StudioModal({
       onClick={onClose}
     >
       <div
+        ref={modalRef}
+        data-tv-nav-scope="studio"
         onClick={(e) => e.stopPropagation()}
         className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl nexora-glass shadow-2xl shadow-black/80"
       >
         {/* Top Modal Header */}
-        <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+        <div
+          data-tv-nav-zone="header"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-6 py-4"
+        >
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-cyan-300">
               NEXORA STUDIO · PANEL DE CONFIGURACIÓN
@@ -275,12 +301,32 @@ export default function StudioModal({
             <h2 className="text-base font-bold text-white">{config.businessName}</h2>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             {statusNote && (
               <span className="rounded-full bg-cyan-400/20 border border-cyan-400/35 px-3 py-1 text-xs font-medium text-cyan-100">
                 {statusNote}
               </span>
             )}
+            <button
+              type="button"
+              data-tv-jump-top
+              onClick={() => scrollAndFocusEdge(contentRef.current, 'top')}
+              title="Ir al principio de esta sección"
+              className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/20 transition"
+            >
+              <ArrowUpToLine className="h-3.5 w-3.5 text-cyan-300" />
+              <span>Inicio</span>
+            </button>
+            <button
+              type="button"
+              data-tv-jump-bottom
+              onClick={() => scrollAndFocusEdge(contentRef.current, 'bottom')}
+              title="Ir directamente al último botón de esta sección"
+              className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/20 transition"
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5 text-emerald-300" />
+              <span>Final</span>
+            </button>
             <button
               type="button"
               onClick={onClose}
@@ -295,7 +341,10 @@ export default function StudioModal({
         {/* Body: Sidebar + Content */}
         <div className="flex flex-1 min-h-0 flex-col md:flex-row">
           {/* Navigation Rail */}
-          <nav className="flex md:w-56 shrink-0 flex-row md:flex-col gap-1 overflow-x-auto md:overflow-y-auto border-b md:border-b-0 md:border-r border-white/10 p-3">
+          <nav
+            data-tv-nav-zone="sidebar"
+            className="flex md:w-56 shrink-0 flex-row md:flex-col gap-1 overflow-x-auto md:overflow-y-auto border-b md:border-b-0 md:border-r border-white/10 p-3"
+          >
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const active = openTab === tab.id;
@@ -303,6 +352,7 @@ export default function StudioModal({
                 <button
                   key={tab.id}
                   type="button"
+                  data-tv-active-tab={active ? 'true' : undefined}
                   onClick={() => onSelectTab(tab.id)}
                   className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition ${
                     active
@@ -318,7 +368,11 @@ export default function StudioModal({
           </nav>
 
           {/* Active Editor Pane */}
-          <div className="flex-1 overflow-y-auto p-5 md:p-6">
+          <div
+            ref={contentRef}
+            data-tv-nav-zone="content"
+            className="flex-1 overflow-y-auto p-5 md:p-6"
+          >
             {/* TAB: LAYOUTS */}
             {openTab === 'layouts' && (
               <div className="space-y-6">
@@ -571,7 +625,11 @@ export default function StudioModal({
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300">
+                      <label
+                        tabIndex={0}
+                        role="button"
+                        className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300"
+                      >
                         <Upload className="h-3.5 w-3.5" />
                         <span>Subir Logo sin fondo (PNG/WebP/SVG)</span>
                         <input
@@ -1780,7 +1838,11 @@ export default function StudioModal({
                     Fondo Propio (Imagen o Video Cinematográfico)
                   </p>
                   <div className="flex flex-wrap gap-2.5">
-                    <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300">
+                    <label
+                      tabIndex={0}
+                      role="button"
+                      className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300"
+                    >
                       <Upload className="h-3.5 w-3.5" />
                       <span>Subir imagen o video de fondo</span>
                       <input
@@ -1887,7 +1949,11 @@ export default function StudioModal({
                         <span>Buscar en Descargas / USB (TV Box)</span>
                       </button>
                     ) : (
-                      <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-white/12 border border-white/15 px-4 py-2 text-xs font-bold text-white hover:bg-white/20 transition">
+                      <label
+                        tabIndex={0}
+                        role="button"
+                        className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-white/12 border border-white/15 px-4 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
+                      >
                         <Upload className="h-4 w-4" />
                         <span>Importar archivo local (PC/Celular)</span>
                         <input
@@ -2168,6 +2234,14 @@ export default function StudioModal({
               </div>
             )}
           </div>
+        </div>
+
+        {/* TV Remote D-Pad Quick Legend Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/35 px-5 py-2 text-[10px] text-slate-400">
+          <span>
+            <strong className="text-cyan-300">Control TV:</strong> ▲▼◄► Navegar libremente sin bloqueos · <strong className="text-white">OK</strong> Seleccionar · <strong className="text-white">◄</strong> Menú lateral · <strong className="text-white">Atrás/ESC</strong> Volver a TV
+          </span>
+          <span className="text-slate-500">En barras deslizadoras: ◄ ► ajusta valor · ▲ ▼ sale de la barra</span>
         </div>
       </div>
     </div>

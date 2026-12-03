@@ -1555,6 +1555,8 @@ export const DEFAULT_CONFIG = {
   galleryWidgetDurationSec: 6,
   galleryWidgetTransition: 'fade', // 'fade' | 'slide' | 'zoom' | 'flip'
   galleryWidgetTransparentBg: true,
+  galleryUsbAutoSyncOnStart: true, // Auto-load new images from USB:/NexoraTV/galeria on app startup (zero duplicates!)
+  galleryUsbFolder: 'NexoraTV/galeria',
 
   // Frontmost Lateral Transparent Design Layer (covers Left or Right side with large background-free PNG/WebP/SVG designs)
   sideOverlayEnabled: false,

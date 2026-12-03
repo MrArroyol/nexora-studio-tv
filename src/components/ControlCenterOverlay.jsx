@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { focusFirstInScope } from '../lib/tvRemoteNav';
 import {
   Clock,
   CloudDownload,
@@ -23,6 +24,16 @@ export default function ControlCenterOverlay({
   onJumpNexoraHome,
   onToggleFullscreenTakeover,
 }) {
+  const panelRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const raf = requestAnimationFrame(() => {
+      if (panelRef.current) focusFirstInScope(panelRef.current);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
+
   if (!open) return null;
 
   const tiles = [
@@ -130,6 +141,8 @@ export default function ControlCenterOverlay({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
+        data-tv-nav-scope="control-center"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[430px] rounded-3xl nexora-glass p-5 shadow-2xl shadow-black/70"
       >

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FolderSearch, Link2, Package, SlidersHorizontal, Upload, X } from 'lucide-react';
 import {
   ACCENT_THEMES,
@@ -14,7 +14,13 @@ import {
 } from './data/defaults';
 import { fetchCityWeather } from './lib/weather';
 import { getMediaObjectUrl, getMediaRecord } from './lib/mediaDb';
-import { downloadMediaToSystem, resolveLocalPromoSource } from './lib/promoOptimizer';
+import {
+  downloadMediaToSystem,
+  hasNativeUsbMediaBridge,
+  resolveLocalPromoSource,
+} from './lib/promoOptimizer';
+import { mergeSyncedGalleryItems, syncGalleryFromUsb } from './lib/usbGallerySync';
+import { installTvRemoteNavigation } from './lib/tvRemoteNav';
 import { loadScreenFromDb, saveScreenToDb } from './lib/netlifyDbClient';
 import {
   hasNativeTvBridge,
@@ -64,11 +70,89 @@ export default function App() {
   const [interludeAudioTakeover, setInterludeAudioTakeover] = useState(false);
   const [syncStatus, setSyncStatus] = useState('');
   const [dbStatus, setDbStatus] = useState({ busy: false, message: '', screens: [] });
+  const latestConfigRef = useRef(config);
+  const usbGallerySyncInFlightRef = useRef(false);
+
+  // Keep latest config ref updated for async background tasks (USB auto-sync)
+  useEffect(() => {
+    latestConfigRef.current = config;
+  }, [config]);
 
   // Persist config automatically in localStorage
   useEffect(() => {
     saveConfig(config);
   }, [config]);
+
+  // Automatic Startup USB Gallery Loader (Zero Duplicates, Android TV / Mi Box 3)
+  useEffect(() => {
+    if (config.galleryUsbAutoSyncOnStart === false) return undefined;
+    if (!hasNativeUsbMediaBridge()) return undefined;
+
+    let cancelled = false;
+    let sawUsbOnFirstPass = false;
+
+    const runAutoSyncPass = async () => {
+      if (cancelled || usbGallerySyncInFlightRef.current) return;
+      const snapshot = latestConfigRef.current;
+      if (snapshot?.galleryUsbAutoSyncOnStart === false) return;
+
+      usbGallerySyncInFlightRef.current = true;
+      try {
+        const res = await syncGalleryFromUsb({
+          currentItems: snapshot?.galleryItems || [],
+          folder: snapshot?.galleryUsbFolder || 'NexoraTV/galeria',
+          exactOnly: true,
+          yieldMs: 22,
+        });
+        if (cancelled || !res?.ok) return;
+        if (res.hasUsb) sawUsbOnFirstPass = true;
+
+        if (res.addedItems.length > 0) {
+          let actuallyAdded = 0;
+          setConfig((prev) => {
+            const merged = mergeSyncedGalleryItems(prev.galleryItems || [], res.addedItems);
+            actuallyAdded = merged.addedItems.length;
+            if (merged.addedItems.length === 0) return prev;
+            return {
+              ...prev,
+              galleryWidgetEnabled: true,
+              galleryItems: merged.nextItems,
+            };
+          });
+          if (actuallyAdded > 0) {
+            const dupInfo =
+              res.skippedExisting > 0
+                ? ` · ${res.skippedExisting} ya existían (0 duplicados)`
+                : ' · 0 duplicados';
+            setGlobalToast(
+              `Galería USB: +${actuallyAdded} imagen(es) cargada(s) automáticamente${dupInfo}`
+            );
+            setTimeout(() => setGlobalToast(''), 5500);
+          }
+        }
+      } finally {
+        usbGallerySyncInFlightRef.current = false;
+      }
+    };
+
+    // Pass 1: shortly after launch (lets live TV render first without stutter)
+    const t1 = setTimeout(() => {
+      runAutoSyncPass();
+    }, 1400);
+
+    // Pass 2: delayed follow-up for USB drives that mount slowly after Mi Box 3 cold boot
+    const t2 = setTimeout(() => {
+      if (!sawUsbOnFirstPass) {
+        runAutoSyncPass();
+      }
+    }, 6800);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [config.galleryUsbAutoSyncOnStart, config.galleryUsbFolder]);
 
   // Auto-enable GPU lightweight mode on Android TV APK (Mali-450 optimization) unless overridden
   const isAndroidTvEnv = useMemo(() => {
@@ -562,6 +646,47 @@ export default function App() {
     }
   };
 
+  const closeTopModal = useCallback(() => {
+    if (studioTab) {
+      setStudioTab('');
+      return true;
+    }
+    if (controlOpen) {
+      setControlOpen(false);
+      return true;
+    }
+    if (showFirstRunImport) {
+      setShowFirstRunImport(false);
+      return true;
+    }
+    if (takeoverActive) {
+      setTakeoverActive(false);
+      return true;
+    }
+    return false;
+  }, [studioTab, controlOpen, showFirstRunImport, takeoverActive]);
+
+  // Global Android TV Remote D-Pad Spatial Navigation Engine (anti-trap across lists, sliders & modals)
+  useEffect(() => {
+    return installTvRemoteNavigation({ onBack: closeTopModal });
+  }, [closeTopModal]);
+
+  // Sync open modal state with Android TV native Back button handler so Back closes menus instead of exiting app
+  useEffect(() => {
+    const anyModalOpen = Boolean(studioTab || controlOpen || showFirstRunImport || takeoverActive);
+    window.__nexoraCloseTopModal = closeTopModal;
+    try {
+      window.NexoraNative?.setModalOpen?.(anyModalOpen);
+    } catch {
+      // ignore
+    }
+    return () => {
+      if (window.__nexoraCloseTopModal === closeTopModal) {
+        delete window.__nexoraCloseTopModal;
+      }
+    };
+  }, [studioTab, controlOpen, showFirstRunImport, takeoverActive, closeTopModal]);
+
   // Android TV Remote / Keyboard Global Shortcuts
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -569,13 +694,11 @@ export default function App() {
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
 
       if (e.key === 'Escape') {
-        if (studioTab) setStudioTab('');
-        else if (controlOpen) setControlOpen(false);
-        else if (takeoverActive) setTakeoverActive(false);
+        closeTopModal();
         return;
       }
 
-      if (typing || studioTab) return;
+      if (typing || studioTab || controlOpen) return;
 
       const key = e.key.toLowerCase();
       if (key === 'c' || e.key === 'ContextMenu') {
@@ -608,6 +731,7 @@ export default function App() {
     studioTab,
     controlOpen,
     takeoverActive,
+    closeTopModal,
     cycleLayout,
     cycleAudio,
     stepChannel,
@@ -1067,7 +1191,10 @@ export default function App() {
 
       {/* First-Run Welcome Import Banner (URL + Native USB/Download Scan + Local File) */}
       {showFirstRunImport && !studioTab && !controlOpen && (
-        <div className="fixed bottom-16 left-1/2 z-40 w-[94%] max-w-3xl -translate-x-1/2 rounded-2xl nexora-glass border-cyan-400/50 p-4 shadow-2xl shadow-black/80 space-y-3">
+        <div
+          data-tv-nav-scope="first-run"
+          className="fixed bottom-16 left-1/2 z-40 w-[94%] max-w-3xl -translate-x-1/2 rounded-2xl nexora-glass border-cyan-400/50 p-4 shadow-2xl shadow-black/80 space-y-3"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/20 text-cyan-300">
@@ -1127,7 +1254,11 @@ export default function App() {
                 <span>Buscar en USB / Descargas</span>
               </button>
             ) : (
-              <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-white/12 border border-white/15 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 transition">
+              <label
+                tabIndex={0}
+                role="button"
+                className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-white/12 border border-white/15 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
+              >
                 <Upload className="h-3.5 w-3.5" />
                 <span>Archivo local</span>
                 <input

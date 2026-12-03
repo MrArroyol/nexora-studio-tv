@@ -686,7 +686,11 @@ export default function PromosEditor({ config, onChange, onTriggerTakeover }) {
       {/* Add Panel: Local Upload + USB Specific Folder */}
       {mode === 'upload' && (
         <div className="space-y-3">
-          <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-cyan-400/40 bg-cyan-400/[0.05] p-6 text-center hover:bg-cyan-400/[0.09] transition">
+          <label
+            tabIndex={0}
+            role="button"
+            className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-cyan-400/40 bg-cyan-400/[0.05] p-6 text-center hover:bg-cyan-400/[0.09] transition"
+          >
             <Upload className="h-8 w-8 text-cyan-300 mb-2" />
             <p className="text-sm font-bold text-white">
               {busy

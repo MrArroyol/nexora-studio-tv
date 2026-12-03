@@ -6,6 +6,7 @@ import {
   importUsbMediaToSystem,
   scanUsbMediaFolder,
 } from '../../lib/promoOptimizer';
+import { buildUsbFingerprint, extractHashFromNativePath } from '../../lib/usbGallerySync';
 
 const IMAGE_EXT_RE = /\.(png|webp|svg|gif|jpg|jpeg)$/i;
 const ALPHA_EXT_RE = /\.(png|webp|svg|gif)$/i;
@@ -84,11 +85,17 @@ export default function UsbFolderImporter({
       for (const entry of targets) {
         const res = importUsbMediaToSystem(entry.path);
         if (res.ok && res.localNativePath) {
+          const finalName = res.name || entry.name || 'archivo';
+          const finalSize = res.size || entry.size || 0;
           imported.push({
-            title: (res.name || entry.name || 'archivo').replace(/\.[^.]+$/, ''),
+            title: finalName.replace(/\.[^.]+$/, ''),
             mediaId: '',
             localNativePath: res.localNativePath,
-            localSizeBytes: res.size || entry.size || 0,
+            localSizeBytes: finalSize,
+            usbSourcePath: entry.path || '',
+            usbFileName: finalName,
+            usbFingerprint: buildUsbFingerprint(finalName, finalSize),
+            contentHash: res.contentHash || extractHashFromNativePath(res.localNativePath),
             isVideo: Boolean(res.isVideo),
             isAlpha: Boolean(res.isAlpha),
             mime: res.mime || (res.isVideo ? 'video/mp4' : 'image/png'),
@@ -142,6 +149,10 @@ export default function UsbFolderImporter({
           mediaId: saved.id,
           localNativePath: '',
           localSizeBytes: saved.size || file.size || 0,
+          usbSourcePath: file.webkitRelativePath || file.name,
+          usbFileName: file.name,
+          usbFingerprint: buildUsbFingerprint(file.name, saved.size || file.size || 0),
+          contentHash: '',
           isVideo: isVid,
           isAlpha,
           mime: saved.mime || file.type || 'image/png',
@@ -202,6 +213,14 @@ export default function UsbFolderImporter({
           </button>
         ) : (
           <label
+            tabIndex={0}
+            role="button"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.currentTarget.querySelector('input[type="file"]')?.click();
+              }
+            }}
             className={`cursor-pointer inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${accentBtn}`}
           >
             <FolderOpen className="h-3.5 w-3.5" />
@@ -243,7 +262,7 @@ export default function UsbFolderImporter({
               </button>
             )}
           </div>
-          <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+          <div className="space-y-1 pr-1">
             {scanned.files.map((f) => (
               <div
                 key={f.path}

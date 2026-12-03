@@ -651,7 +651,11 @@ export default function SideOverlayEditor({ config, onChange }) {
 
       {/* Upload Options: 1) Local Alpha Files, 2) USB Specific Folder, 3) URL -> Save to System */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <label className="cursor-pointer flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-violet-400/45 bg-violet-400/[0.06] p-4 text-center hover:bg-violet-400/[0.12] transition">
+        <label
+          tabIndex={0}
+          role="button"
+          className="cursor-pointer flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-violet-400/45 bg-violet-400/[0.06] p-4 text-center hover:bg-violet-400/[0.12] transition"
+        >
           <Upload className="h-6 w-6 text-violet-300 mb-1.5" />
           <span className="text-xs font-bold text-white">
             {busy ? 'Guardando archivos...' : 'Subir imágenes SIN FONDO (PNG · WebP · SVG · GIF)'}
@@ -734,7 +738,7 @@ export default function SideOverlayEditor({ config, onChange }) {
             Aún no hay diseños en la capa frontal. Sube tus imágenes PNG/WebP/SVG sin fondo o impórtalas desde tu USB en <span className="font-mono text-violet-200">USB:/NexoraTV/capa-frontal</span>.
           </div>
         ) : (
-          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+          <div className="space-y-2">
             {items.map((item, idx) => {
               const isLocal = isPromoSavedLocally(item);
               const isExternalHttp = Boolean(item.url && /^https?:\/\//i.test(item.url) && !isLocal);
