@@ -19,7 +19,12 @@ import {
   parseVimeoEmbed,
   parseYouTubeEmbed,
 } from '../lib/urlParsers';
-import { SOURCE_TYPE_META, STREAM_FPS_OPTIONS, STREAM_QUALITY_OPTIONS } from '../data/defaults';
+import {
+  SOURCE_TYPE_META,
+  STREAM_FPS_OPTIONS,
+  STREAM_QUALITY_OPTIONS,
+  isBlockedPlutoUrl,
+} from '../data/defaults';
 import { resolvePlayableStreamUrl } from '../lib/streamResolver';
 
 function postYouTubeCmd(iframeEl, func, args = []) {
@@ -62,6 +67,9 @@ export default React.memo(function EntertainmentPlayer({
   latestMutedRef.current = muted;
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
   const [resolvedUrl, setResolvedUrl] = useState('');
+  const [fallbackForKey, setFallbackForKey] = useState('');
+  const channelFallbackKey = `${channel?.id || ''}::${channel?.url || ''}`;
+  const useFallback = Boolean(channel?.fallbackUrl && fallbackForKey === channelFallbackKey);
   const [status, setStatus] = useState('loading'); // 'loading' | 'playing' | 'error'
   const [errorMsg, setErrorMsg] = useState('');
   const [liveResLabel, setLiveResLabel] = useState('');
@@ -113,7 +121,7 @@ export default React.memo(function EntertainmentPlayer({
     };
   }, [channel?.id]);
 
-  // Resolve local IndexedDB media or normalized remote URL
+  // Resolve local IndexedDB media or normalized remote URL (with automatic fallbackUrl support)
   useEffect(() => {
     let active = true;
     setErrorMsg('');
@@ -138,9 +146,13 @@ export default React.memo(function EntertainmentPlayer({
         }
         return;
       }
-      const normalized = normalizeGoogleDriveUrl(channel.url || '');
+      const rawSource =
+        useFallback && channel.fallbackUrl ? channel.fallbackUrl : channel.url || '';
+      const normalized = normalizeGoogleDriveUrl(rawSource);
       const playableUrl =
-        channel.type === 'hls' ? await resolvePlayableStreamUrl(normalized) : normalized;
+        channel.type === 'hls'
+          ? await resolvePlayableStreamUrl(normalized, { forceRefresh: reloadNonce > 0 || useFallback })
+          : normalized;
       if (active) {
         setResolvedUrl(playableUrl);
       }
@@ -150,7 +162,7 @@ export default React.memo(function EntertainmentPlayer({
     return () => {
       active = false;
     };
-  }, [channel?.id, channel?.url, channel?.mediaId, reloadNonce]);
+  }, [channel?.id, channel?.url, channel?.fallbackUrl, channel?.mediaId, useFallback, reloadNonce]);
 
   // Apply HLS quality + FPS cap dynamically whenever streamQuality or streamMaxFps changes
   const applyHlsQualityCap = (hls, quality, fpsId) => {
@@ -246,7 +258,9 @@ export default React.memo(function EntertainmentPlayer({
 
     if (channel.type === 'hls') {
       const isHttpsPage =
-        typeof window !== 'undefined' && window.location.protocol === 'https:';
+        typeof window !== 'undefined' &&
+        window.location.protocol === 'https:' &&
+        !window.NexoraNative;
       const isHttpStream = /^http:\/\//i.test(resolvedUrl);
 
       if (isHttpsPage && isHttpStream) {
@@ -324,15 +338,33 @@ export default React.memo(function EntertainmentPlayer({
         hls.on(Hls.Events.ERROR, (_evt, data) => {
           if (data.fatal) {
             if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-              setErrorMsg('Reconectando señal en vivo...');
+              // Automatically fail over to channel.fallbackUrl if configured!
+              if (!useFallback && channel.fallbackUrl) {
+                if (retryTimeout) {
+                  clearTimeout(retryTimeout);
+                  retryTimeout = null;
+                }
+                setErrorMsg('Cambiando a señal de respaldo verificada...');
+                setFallbackForKey(channelFallbackKey);
+                return;
+              }
+              const isPlutoBlocked =
+                isBlockedPlutoUrl(channel.url || '') || isBlockedPlutoUrl(resolvedUrl || '');
+              setErrorMsg(
+                isPlutoBlocked
+                  ? 'Pluto TV bloqueó el acceso externo (CORS)...'
+                  : 'Reconectando señal en vivo...'
+              );
               hls.startLoad();
               if (retryTimeout) clearTimeout(retryTimeout);
               retryTimeout = setTimeout(() => {
                 setStatus('error');
                 setErrorMsg(
-                  'No se pudo conectar al stream HLS. Verifica que el enlace .m3u8 esté activo o intenta bajar la calidad a 480p.'
+                  isPlutoBlocked
+                    ? 'Pluto TV restringe la reproducción externa por política CORS. Presiona "Siguiente canal" o usa las fuentes alternativas verificadas (Plex, Roku/ViX, Amagi, Mediastream o TV Abierta).'
+                    : 'No se pudo conectar al stream HLS. Verifica que el enlace .m3u8 esté activo o intenta cambiar de canal.'
                 );
-              }, 10000);
+              }, isPlutoBlocked ? 2500 : 9000);
             } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
               hls.recoverMediaError();
             } else {
@@ -368,7 +400,7 @@ export default React.memo(function EntertainmentPlayer({
         videoEl.load();
       }
     };
-  }, [channel?.id, channel?.type, resolvedUrl, performanceMode, reloadNonce]);
+  }, [channel?.id, channel?.type, channel?.fallbackUrl, resolvedUrl, useFallback, performanceMode, reloadNonce]);
 
   // Seamless mute sync WITHOUT destroying/reloading YouTube iframe or HLS!
   useEffect(() => {
@@ -575,6 +607,9 @@ export default React.memo(function EntertainmentPlayer({
   return (
     <div
       ref={stageRef}
+      data-player-status={status}
+      data-channel-id={channel.id}
+      data-using-fallback={useFallback ? 'true' : 'false'}
       onMouseMove={bumpHud}
       onClick={bumpHud}
       className="group relative h-full w-full overflow-hidden rounded-2xl bg-black border border-white/10 shadow-2xl shadow-black/50"
@@ -709,7 +744,10 @@ export default React.memo(function EntertainmentPlayer({
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
-              onClick={() => setReloadNonce((n) => n + 1)}
+              onClick={() => {
+                setFallbackForKey('');
+                setReloadNonce((n) => n + 1);
+              }}
               className="inline-flex items-center gap-2 rounded-full bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 transition"
             >
               <RefreshCw className="h-3.5 w-3.5" />

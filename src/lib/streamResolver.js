@@ -16,12 +16,12 @@ function needsRedirectResolution(url) {
   return /:\/\/(jmp2\.uk|i\.mjh\.nz|bit\.ly|tinyurl\.com|is\.gd)\//i.test(url);
 }
 
-export async function resolvePlayableStreamUrl(rawUrl) {
+export async function resolvePlayableStreamUrl(rawUrl, { forceRefresh = false } = {}) {
   const url = (rawUrl || '').trim();
   if (!needsRedirectResolution(url)) return url;
 
   const cached = redirectCache.get(url);
-  if (cached && Date.now() - cached.ts < REDIRECT_CACHE_MS) {
+  if (!forceRefresh && cached && Date.now() - cached.ts < REDIRECT_CACHE_MS) {
     return cached.url;
   }
 

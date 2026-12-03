@@ -25,6 +25,7 @@ import {
   PUBLIC_M3U_REPOS,
   SOURCE_TYPE_META,
   VERIFIED_MX_CHANNELS,
+  upgradeChannelsToVerifiedPack,
 } from '../../data/defaults';
 import { detectSourceType, parseM3UPlaylist } from '../../lib/urlParsers';
 import { fetchExternalPlaylistText } from '../../lib/streamResolver';
@@ -281,21 +282,26 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
   };
 
   const handleLoadVerifiedLatamPack = () => {
-    const existingUrls = new Set(config.channels.map((c) => (c.url || '').trim()));
-    const missing = VERIFIED_MX_CHANNELS.filter((c) => !existingUrls.has((c.url || '').trim()));
-    if (missing.length === 0) {
+    const upgraded = upgradeChannelsToVerifiedPack(config.channels || [], config.activeChannelId);
+    if (upgraded.removedBroken === 0 && upgraded.addedCount === 0) {
       showMsg(
-        `Ya tienes los ${VERIFIED_MX_CHANNELS.length} canales verificados del Pack LATAM (TV Abierta, Cine, Comedia, Series, Documentales, Música, Deportes e Infantil).`
+        `Ya tienes los ${VERIFIED_MX_CHANNELS.length} canales verificados multi-fuente (Plex MX, Roku/ViX, Amagi, Wurl, Mediastream, Ottera, CloudFront, Canal 13 y TV Abierta).`
       );
       return;
     }
     onChange({
       ...config,
-      channels: [...config.channels, ...missing],
+      channels: upgraded.channels,
+      activeChannelId: upgraded.activeChannelId,
     });
-    showMsg(
-      `¡Catálogo actualizado! Se agregaron ${missing.length} canales nuevos en español LATAM (Cine, Series, Comedia, Documentales, Música, Deportes, Infantil y TV Abierta).`
-    );
+    const parts = [];
+    if (upgraded.removedBroken > 0) {
+      parts.push(`se reemplazaron ${upgraded.removedBroken} enlaces bloqueados de Pluto`);
+    }
+    if (upgraded.addedCount > 0) {
+      parts.push(`se agregaron ${upgraded.addedCount} canales nuevos verificados`);
+    }
+    showMsg(`¡Catálogo multi-fuente actualizado! ${parts.join(' y ')}.`);
   };
 
   const addCatalogChannel = (item, playNow = false) => {
@@ -521,7 +527,7 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
                 Explorador Multi-Repositorio LATAM, FAST y Fuentes Externas
               </p>
               <p className="text-[11px] text-slate-400">
-                Cambia entre 13 repositorios verificados (Pluto TV MX, Plex MX, IPTV-Org, TDTChannels, Free-TV, M3U.CL) o conecta cualquier repositorio M3U externo.
+                Cambia entre {PUBLIC_M3U_REPOS.length} repositorios verificados con CORS abierto (Plex TV MX/ES, The Roku Channel/ViX, IPTV-Org, Free-TV, TDTChannels, M3U.CL, Samsung TV Plus) o conecta cualquier repositorio M3U externo.
               </p>
             </div>
             <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
