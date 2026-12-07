@@ -50,12 +50,17 @@ let xml = fs.readFileSync(manifestPath, 'utf8');
 const tvDeclarations = `
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 `;
 
 if (!xml.includes('android.software.leanback')) {
   xml = xml.replace('<application', `${tvDeclarations}\n    <application`);
+}
+
+if (!xml.includes('android:requestLegacyExternalStorage')) {
+  xml = xml.replace('<application', '<application android:requestLegacyExternalStorage="true"');
 }
 
 if (!xml.includes('android:usesCleartextTraffic')) {
@@ -100,10 +105,15 @@ fs.writeFileSync(manifestPath, xml, 'utf8');
 const mainActivityJava = `package com.nexorastudio.tv;
 
 import android.Manifest;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.pm.PackageManager;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
@@ -119,6 +129,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -127,6 +138,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -138,6 +150,8 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean modalOpen = false;
     private final ExecutorService downloadExecutor = Executors.newSingleThreadExecutor();
     private final ConcurrentHashMap<String, JSONObject> downloadJobs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, File> exportTmpFiles = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> exportFileNames = new ConcurrentHashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -165,11 +179,20 @@ public class MainActivity extends BridgeActivity {
 
     private void requestStoragePermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Build.VERSION.SDK_INT <= 32) {
+            List<String> needed = new ArrayList<>();
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            }
+            if (!needed.isEmpty()) {
                 ActivityCompat.requestPermissions(
                     this,
-                    new String[] { Manifest.permission.READ_EXTERNAL_STORAGE },
+                    needed.toArray(new String[0]),
                     1001
                 );
             }
@@ -340,6 +363,8 @@ public class MainActivity extends BridgeActivity {
             List<File> dirs = new ArrayList<>();
 
             dirs.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+            File appDownloadsDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (appDownloadsDir != null) dirs.add(appDownloadsDir);
             dirs.add(Environment.getExternalStorageDirectory());
             dirs.add(new File(Environment.getExternalStorageDirectory(), "NexoraTV"));
             dirs.add(new File(Environment.getExternalStorageDirectory(), "NexoraTV/temas"));
@@ -1013,6 +1038,244 @@ public class MainActivity extends BridgeActivity {
                 } catch (Exception ignored) {}
             }
             return out.toString();
+        }
+
+        private String sanitizeExportFilename(String rawName) {
+            String base = rawName != null ? rawName.trim() : "";
+            int slash = Math.max(base.lastIndexOf('/'), base.lastIndexOf('\\\\'));
+            if (slash >= 0) base = base.substring(slash + 1);
+            base = base.replaceAll("[^a-zA-Z0-9._-]", "_");
+            if (base.isEmpty() || base.startsWith(".")) {
+                base = "tema-nexora-" + System.currentTimeMillis() + ".nexora.json";
+            }
+            return base;
+        }
+
+        private File pickUniqueFile(File dir, String filename) {
+            File target = new File(dir, filename);
+            if (!target.exists()) return target;
+            String stem = filename;
+            String ext = "";
+            if (filename.toLowerCase().endsWith(".nexora.json")) {
+                stem = filename.substring(0, filename.length() - ".nexora.json".length());
+                ext = ".nexora.json";
+            } else {
+                int dot = filename.lastIndexOf('.');
+                if (dot > 0) {
+                    stem = filename.substring(0, dot);
+                    ext = filename.substring(dot);
+                }
+            }
+            for (int n = 2; n <= 99; n++) {
+                File candidate = new File(dir, stem + "-" + n + ext);
+                if (!candidate.exists()) return candidate;
+            }
+            return new File(dir, stem + "-" + System.currentTimeMillis() + ext);
+        }
+
+        private void streamFileToOutput(File src, OutputStream dst) throws Exception {
+            FileInputStream fis = new FileInputStream(src);
+            try {
+                byte[] buf = new byte[32768];
+                int read;
+                while ((read = fis.read(buf)) != -1) {
+                    dst.write(buf, 0, read);
+                }
+                dst.flush();
+            } finally {
+                fis.close();
+            }
+        }
+
+        /**
+         * Chunked crash-proof exporter directly into the Android device's public Downloads folder:
+         * - Android 10+ (API 29+): MediaStore.Downloads.EXTERNAL_CONTENT_URI (no storage prompt needed!)
+         * - Android 6-9 (Mi Box 3): /storage/emulated/0/Download/ + MediaScannerConnection refresh
+         *   (with safe fallback to app-scoped external Download/ if storage permission was denied).
+         */
+        @JavascriptInterface
+        public String beginDownloadFile(String rawFilename) {
+            JSONObject out = new JSONObject();
+            try {
+                String safeName = sanitizeExportFilename(rawFilename);
+                String handle = "exp_" + UUID.randomUUID().toString().replace("-", "");
+                File tmp = new File(getCacheDir(), handle + ".tmp");
+                if (tmp.exists()) tmp.delete();
+                tmp.createNewFile();
+                exportTmpFiles.put(handle, tmp);
+                exportFileNames.put(handle, safeName);
+                out.put("ok", true);
+                out.put("handle", handle);
+                out.put("filename", safeName);
+            } catch (Exception e) {
+                try {
+                    out.put("ok", false);
+                    out.put("error", e.getMessage() != null ? e.getMessage() : "No se pudo iniciar el guardado en Descargas.");
+                } catch (Exception ignored) {}
+            }
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public String appendDownloadFileChunk(String handle, String chunkText) {
+            JSONObject out = new JSONObject();
+            try {
+                File tmp = handle != null ? exportTmpFiles.get(handle) : null;
+                if (tmp == null) throw new Exception("Sesión de exportación no encontrada.");
+                if (chunkText != null && !chunkText.isEmpty()) {
+                    FileOutputStream fos = new FileOutputStream(tmp, true);
+                    try {
+                        fos.write(chunkText.getBytes(StandardCharsets.UTF_8));
+                        fos.flush();
+                    } finally {
+                        fos.close();
+                    }
+                }
+                out.put("ok", true);
+                out.put("bytesWritten", tmp.length());
+            } catch (Exception e) {
+                try {
+                    out.put("ok", false);
+                    out.put("error", e.getMessage() != null ? e.getMessage() : "Error escribiendo bloque del archivo.");
+                } catch (Exception ignored) {}
+            }
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public void abortDownloadFile(String handle) {
+            if (handle == null) return;
+            File tmp = exportTmpFiles.remove(handle);
+            exportFileNames.remove(handle);
+            if (tmp != null && tmp.exists()) {
+                tmp.delete();
+            }
+        }
+
+        @JavascriptInterface
+        public String finishDownloadFile(String handle, String mimeType) {
+            JSONObject out = new JSONObject();
+            File tmp = handle != null ? exportTmpFiles.remove(handle) : null;
+            String safeName = handle != null ? exportFileNames.remove(handle) : null;
+            try {
+                if (tmp == null || !tmp.exists()) {
+                    throw new Exception("No se encontró el archivo temporal del tema.");
+                }
+                if (safeName == null || safeName.isEmpty()) {
+                    safeName = "tema-nexora-" + System.currentTimeMillis() + ".nexora.json";
+                }
+                String safeMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType : "application/json";
+                long finalBytes = tmp.length();
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, safeMime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                    ContentResolver resolver = getContentResolver();
+                    Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) {
+                        throw new Exception("Android no permitió crear el archivo en Descargas.");
+                    }
+                    try {
+                        OutputStream os = resolver.openOutputStream(uri);
+                        if (os == null) throw new Exception("No se pudo abrir la escritura en Descargas.");
+                        try {
+                            streamFileToOutput(tmp, os);
+                        } finally {
+                            os.close();
+                        }
+                        ContentValues doneVals = new ContentValues();
+                        doneVals.put(MediaStore.Downloads.IS_PENDING, 0);
+                        resolver.update(uri, doneVals, null, null);
+                    } catch (Exception writeErr) {
+                        resolver.delete(uri, null, null);
+                        throw writeErr;
+                    }
+
+                    out.put("ok", true);
+                    out.put("filename", safeName);
+                    out.put("savedPath", "Download/" + safeName);
+                    out.put("bytes", finalBytes);
+                    out.put("method", "MediaStore.Downloads");
+                    out.put("fallback", false);
+                    return out.toString();
+                }
+
+                // Android 9 & below (Mi Box 3): write directly to /storage/emulated/0/Download/
+                File publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                boolean canWritePublic =
+                    ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        == PackageManager.PERMISSION_GRANTED;
+
+                if (!canWritePublic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            requestStoragePermissionIfNeeded();
+                        }
+                    });
+                }
+
+                File target = null;
+                boolean usedFallback = false;
+
+                if (publicDownloads != null) {
+                    if (!publicDownloads.exists()) publicDownloads.mkdirs();
+                    if (publicDownloads.exists() && publicDownloads.canWrite()) {
+                        target = pickUniqueFile(publicDownloads, safeName);
+                    }
+                }
+
+                if (target == null) {
+                    File appDownloads = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (appDownloads != null) {
+                        if (!appDownloads.exists()) appDownloads.mkdirs();
+                        target = pickUniqueFile(appDownloads, safeName);
+                        usedFallback = true;
+                    }
+                }
+
+                if (target == null) {
+                    throw new Exception("Concede el permiso de almacenamiento en Android y vuelve a exportar.");
+                }
+
+                FileOutputStream fos = new FileOutputStream(target);
+                try {
+                    streamFileToOutput(tmp, fos);
+                } finally {
+                    fos.close();
+                }
+
+                try {
+                    MediaScannerConnection.scanFile(
+                        MainActivity.this,
+                        new String[] { target.getAbsolutePath() },
+                        new String[] { safeMime },
+                        null
+                    );
+                } catch (Exception ignored) {}
+
+                out.put("ok", true);
+                out.put("filename", target.getName());
+                out.put("savedPath", target.getAbsolutePath());
+                out.put("bytes", target.length());
+                out.put("method", usedFallback ? "AppExternalDownloads" : "PublicDownloads");
+                out.put("fallback", usedFallback);
+                return out.toString();
+            } catch (Exception e) {
+                try {
+                    out.put("ok", false);
+                    out.put("error", e.getMessage() != null ? e.getMessage() : "Error guardando el tema en Descargas.");
+                } catch (Exception ignored) {}
+                return out.toString();
+            } finally {
+                if (tmp != null && tmp.exists()) {
+                    tmp.delete();
+                }
+            }
         }
     }
 }

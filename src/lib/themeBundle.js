@@ -78,6 +78,122 @@ export function hasNativeTvBridge() {
   return typeof window !== 'undefined' && Boolean(window.NexoraNative);
 }
 
+export function hasNativeDownloadsExporter() {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.NexoraNative) &&
+    typeof window.NexoraNative.beginDownloadFile === 'function' &&
+    typeof window.NexoraNative.appendDownloadFileChunk === 'function' &&
+    typeof window.NexoraNative.finishDownloadFile === 'function'
+  );
+}
+
+/**
+ * Saves a text/JSON export directly into the Android device's public Downloads folder
+ * (`Download/<filename>`) via chunked native streaming when running inside the APK,
+ * or triggers a standard browser download on desktop/web.
+ */
+export async function saveTextFileToDeviceDownloads(
+  filename,
+  text,
+  { mimeType = 'application/json', onProgress } = {}
+) {
+  const safeName = filename || `tema-nexora-${new Date().toISOString().slice(0, 10)}.nexora.json`;
+  const payload = String(text || '');
+
+  if (hasNativeDownloadsExporter()) {
+    let handle = '';
+    try {
+      const start = JSON.parse(window.NexoraNative.beginDownloadFile(safeName) || '{}');
+      if (!start?.ok || !start.handle) {
+        throw new Error(start?.error || 'No se pudo iniciar el guardado en Descargas.');
+      }
+      handle = start.handle;
+
+      const chunkSize = 512 * 1024;
+      const totalLen = payload.length;
+      let offset = 0;
+      let chunks = 0;
+
+      while (offset < totalLen) {
+        const slice = payload.slice(offset, offset + chunkSize);
+        const stepRes = JSON.parse(
+          window.NexoraNative.appendDownloadFileChunk(handle, slice) || '{}'
+        );
+        if (!stepRes?.ok) {
+          throw new Error(stepRes?.error || 'Error escribiendo el archivo en Descargas.');
+        }
+        offset += slice.length;
+        chunks += 1;
+        const pct = totalLen > 0 ? Math.min(99, Math.round((offset / totalLen) * 100)) : 100;
+        onProgress?.(`Guardando en carpeta Descargas (${pct}%)...`);
+        if (chunks % 4 === 0) {
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+
+      onProgress?.('Finalizando archivo en Descargas...');
+      const finish = JSON.parse(window.NexoraNative.finishDownloadFile(handle, mimeType) || '{}');
+      handle = '';
+      if (!finish?.ok) {
+        throw new Error(finish?.error || 'No se pudo guardar el archivo en la carpeta Descargas.');
+      }
+      return {
+        ok: true,
+        savedToNativeDownloads: true,
+        filename: finish.filename || safeName,
+        savedPath: finish.savedPath || `Download/${finish.filename || safeName}`,
+        bytes: Number(finish.bytes) || payload.length,
+        method: finish.method || 'PublicDownloads',
+        fallback: Boolean(finish.fallback),
+      };
+    } catch (err) {
+      if (handle && typeof window.NexoraNative.abortDownloadFile === 'function') {
+        try {
+          window.NexoraNative.abortDownloadFile(handle);
+        } catch {
+          // ignore
+        }
+      }
+      throw err;
+    }
+  }
+
+  // Standard Desktop / Mobile Web Browser download
+  const fileBlob = new Blob([payload], { type: mimeType });
+  const url = URL.createObjectURL(fileBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = safeName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+  return {
+    ok: true,
+    savedToNativeDownloads: false,
+    filename: safeName,
+    savedPath: `Descargas (${safeName})`,
+    bytes: fileBlob.size,
+    method: 'BrowserDownload',
+    fallback: false,
+  };
+}
+
+export async function exportLightConfigJson(config, onProgress) {
+  const filename = `nexora-tv-config-${new Date().toISOString().slice(0, 10)}.json`;
+  const jsonText = JSON.stringify(config, null, 2);
+  const saved = await saveTextFileToDeviceDownloads(filename, jsonText, {
+    mimeType: 'application/json',
+    onProgress,
+  });
+  return {
+    ...saved,
+    packageBytes: saved.bytes,
+  };
+}
+
 export function listNativeDeviceThemes() {
   if (!hasNativeTvBridge() || typeof window.NexoraNative.listLocalThemes !== 'function') {
     return [];
@@ -160,6 +276,8 @@ export async function exportThemePackage(config, onProgress) {
 
   const safeSlug =
     (config.businessName || 'nexora-tema')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'nexora-tema';
@@ -243,23 +361,22 @@ export async function exportThemePackage(config, onProgress) {
   };
 
   const jsonText = JSON.stringify(bundle);
-  const fileBlob = new Blob([jsonText], { type: 'application/json' });
   const filename = `tema-${safeSlug}-${new Date().toISOString().slice(0, 10)}.nexora.json`;
 
-  const url = URL.createObjectURL(fileBlob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  const saved = await saveTextFileToDeviceDownloads(filename, jsonText, {
+    mimeType: 'application/json',
+    onProgress,
+  });
 
   return {
-    filename,
+    filename: saved.filename,
+    savedPath: saved.savedPath,
+    savedToNativeDownloads: saved.savedToNativeDownloads,
+    method: saved.method,
+    fallback: saved.fallback,
     bundledCount,
     totalBytes,
-    packageBytes: fileBlob.size,
+    packageBytes: saved.bytes,
   };
 }
 

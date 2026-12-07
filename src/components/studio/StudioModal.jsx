@@ -47,6 +47,7 @@ import SideOverlayEditor from './SideOverlayEditor';
 import { deleteMediaFile, formatBytes, saveMediaFile } from '../../lib/mediaDb';
 import {
   countPortableThemeMedia,
+  exportLightConfigJson,
   exportThemePackage,
   hasNativeTvBridge,
   importThemeFromNativePath,
@@ -176,9 +177,22 @@ export default function StudioModal({
     setThemeProgress('Preparando tema completo...');
     try {
       const result = await exportThemePackage(config, setThemeProgress);
-      const summary = `Tema exportado (${result.filename}): ${result.bundledCount} archivo(s) multimedia incluidos (${formatBytes(result.packageBytes)}).`;
+      const whereTxt = result.savedToNativeDownloads
+        ? `Guardado en Descargas: ${result.savedPath}`
+        : `Descargado: ${result.filename}`;
+      const permHint = result.fallback
+        ? ' (Nota: concede permiso de almacenamiento en Android para guardarlo en la carpeta pública Download/)'
+        : '';
+      const summary = `${whereTxt} · ${result.bundledCount} archivo(s) multimedia (${formatBytes(result.packageBytes)})${permHint}`;
       setThemeProgress(summary);
-      flashNote('Tema completo exportado con todos tus archivos.');
+      if (hasNativeTvBridge()) {
+        setNativeThemeFiles(listNativeDeviceThemes());
+      }
+      flashNote(
+        result.savedToNativeDownloads
+          ? `Tema guardado en Descargas (${result.filename})`
+          : 'Tema completo exportado con todos tus archivos.'
+      );
     } catch (err) {
       setThemeProgress(err?.message || 'No se pudo exportar el tema completo.');
       flashNote('Error al exportar el tema.');
@@ -259,15 +273,29 @@ export default function StudioModal({
     }
   };
 
-  const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `nexora-tv-config-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    flashNote('Archivo JSON ligero descargado (solo ajustes y enlaces).');
+  const handleExportJson = async () => {
+    setThemeBusy(true);
+    setThemeProgress('Guardando respaldo JSON ligero...');
+    try {
+      const res = await exportLightConfigJson(config, setThemeProgress);
+      const summary = res.savedToNativeDownloads
+        ? `Respaldo ligero guardado en Descargas: ${res.savedPath} (${formatBytes(res.packageBytes)})`
+        : `Archivo JSON ligero descargado (${res.filename} · ${formatBytes(res.packageBytes)}).`;
+      setThemeProgress(summary);
+      if (hasNativeTvBridge()) {
+        setNativeThemeFiles(listNativeDeviceThemes());
+      }
+      flashNote(
+        res.savedToNativeDownloads
+          ? `JSON guardado en Descargas (${res.filename})`
+          : 'Archivo JSON ligero descargado (solo ajustes y enlaces).'
+      );
+    } catch (err) {
+      setThemeProgress(err?.message || 'No se pudo guardar el archivo JSON ligero.');
+      flashNote('Error al exportar JSON ligero.');
+    } finally {
+      setThemeBusy(false);
+    }
   };
 
   const addTickerLine = () => {
@@ -2034,7 +2062,7 @@ export default function StudioModal({
                   )}
 
                   <p className="text-[11px] text-slate-300/80">
-                    En Xiaomi Mi Box 3 (Android TV 9), usa <strong>Importar desde URL</strong> o <strong>Buscar en Descargas / USB</strong> para evitar el selector de archivos que Android TV no incluye.
+                    Al exportar en Android / Xiaomi Mi Box 3, tu archivo <code className="text-cyan-200">.nexora.json</code> se guarda directamente en la carpeta <strong>Descargas (<code className="text-cyan-200">Download/</code>)</strong> del dispositivo y aparece enseguida en <strong>Buscar en Descargas / USB</strong>.
                   </p>
                 </div>
 
