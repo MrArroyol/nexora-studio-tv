@@ -36,6 +36,7 @@ import {
   TICKER_INTERLUDE_DURATION_MODE_OPTIONS,
   TICKER_INTERLUDE_POSITION_OPTIONS,
   TICKER_INTERLUDE_SIZE_OPTIONS,
+  TOP_BAR_STYLE_OPTIONS,
   TRANSPARENT_IMAGE_ACCEPT,
   USB_FOLDER_PRESETS,
   WALLPAPER_PRESETS,
@@ -471,7 +472,7 @@ export default function StudioModal({
                         onChange={(e) => onChange({ ...config, showTopBar: e.target.checked })}
                         className="h-4 w-4 accent-cyan-400"
                       />
-                      <span>Mostrar barra superior Nexora (reloj, clima y accesos)</span>
+                      <span>Mostrar barra superior (marca, hora y Ajustes)</span>
                     </label>
                     <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-white cursor-pointer">
                       <input
@@ -493,6 +494,45 @@ export default function StudioModal({
                       />
                       <span>Mostrar cintillo también en “Solo TV”</span>
                     </label>
+                  </div>
+
+                  {/* Top Bar Style Picker (Transparent Café Minimal vs Classic Full Studio) */}
+                  <div className="w-full pt-2 border-t border-white/10 space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber-200/90">
+                      Diseño de Barra Superior (Marca y Ajustes)
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {TOP_BAR_STYLE_OPTIONS.map((opt) => {
+                        const selected = (config.topBarStyle || 'cafe-minimal') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-topbar-style-option={opt.id}
+                            onClick={() =>
+                              onChange({ ...config, topBarStyle: opt.id, showTopBar: true })
+                            }
+                            className={`rounded-xl border p-3 text-left transition ${
+                              selected
+                                ? 'border-amber-300/80 bg-amber-300/12 text-white'
+                                : 'border-white/10 bg-black/30 text-slate-300 hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-white">{opt.name}</span>
+                              {selected && (
+                                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-300 text-slate-950">
+                                  <Check className="h-3 w-3 stroke-[3]" />
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-[11px] leading-snug text-slate-300/80">
+                              {opt.desc}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   <button
                     type="button"

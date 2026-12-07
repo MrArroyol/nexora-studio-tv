@@ -567,7 +567,7 @@ export default function WidgetsEditor({ config, onChange, weather }) {
                 Diseño de Galería / Collage (6 Estilos Ultra)
               </p>
               <p className="text-[11px] text-slate-400">
-                Elige cómo se agrupan y rotan tus imágenes en pantalla. Todos los collages respetan el redondeo y la animación Samsung.
+                Elige cómo se agrupan y rotan tus imágenes en pantalla. El borde redondeado se ajusta automáticamente al tamaño y proporción de cada foto aunque vayan cambiando.
               </p>
             </div>
             <div className="inline-flex rounded-xl bg-black/45 border border-white/10 p-1 text-[10px] font-bold">
@@ -580,7 +580,7 @@ export default function WidgetsEditor({ config, onChange, weather }) {
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                PNG Completo
+                Ajustar borde a imagen
               </button>
               <button
                 type="button"
@@ -591,7 +591,7 @@ export default function WidgetsEditor({ config, onChange, weather }) {
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                Llenar Collage
+                Cuadro fijo (Recortar)
               </button>
             </div>
           </div>

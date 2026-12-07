@@ -119,6 +119,53 @@ input[type="range"]:focus-visible {
   background: rgba(15, 23, 38, 0.92);
 }
 
+/* Minimalist Transparent Modern Café Top Bar (stays airy & translucent even in Mi Box 3 perf-mode!) */
+.cafe-topbar-fade {
+  background: linear-gradient(
+    180deg,
+    rgba(12, 9, 7, 0.44) 0%,
+    rgba(12, 9, 7, 0.16) 58%,
+    rgba(12, 9, 7, 0) 100%
+  );
+}
+
+.cafe-glass-chip {
+  background: rgba(18, 13, 10, 0.24);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 245, 232, 0.16);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
+}
+
+.cafe-settings-pill {
+  background: rgba(18, 13, 10, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 243, 224, 0.26);
+  color: #fcf7ef;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+.cafe-settings-pill:hover {
+  background: rgba(34, 24, 17, 0.44);
+  border-color: rgba(242, 214, 173, 0.55);
+}
+
+.perf-mode .cafe-glass-chip {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(18, 13, 10, 0.34);
+  box-shadow: none;
+}
+
+.perf-mode .cafe-settings-pill {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(18, 13, 10, 0.38);
+  box-shadow: none;
+}
+
 .perf-mode [class*="backdrop-blur"] {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;

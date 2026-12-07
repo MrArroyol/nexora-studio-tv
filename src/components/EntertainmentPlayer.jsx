@@ -56,6 +56,8 @@ export default React.memo(function EntertainmentPlayer({
   logoOverlayPosition = 'top-right',
   logoSizePx = 104,
   logoOpacity = 62,
+  topBarClearance = false,
+  fullBleed = false,
 }) {
   const stageRef = useRef(null);
   const videoRef = useRef(null);
@@ -578,12 +580,16 @@ export default React.memo(function EntertainmentPlayer({
 
   const logoPosClass =
     logoOverlayPosition === 'top-left'
-      ? 'top-12 left-4'
+      ? topBarClearance
+        ? 'top-16 left-4'
+        : 'top-12 left-4'
       : logoOverlayPosition === 'bottom-left'
         ? 'bottom-16 left-4'
         : logoOverlayPosition === 'bottom-right'
           ? 'bottom-16 right-4'
-          : 'top-4 right-4';
+          : topBarClearance
+            ? 'top-14 right-4'
+            : 'top-4 right-4';
 
   if (!channel) {
     return (
@@ -612,7 +618,11 @@ export default React.memo(function EntertainmentPlayer({
       data-using-fallback={useFallback ? 'true' : 'false'}
       onMouseMove={bumpHud}
       onClick={bumpHud}
-      className="group relative h-full w-full overflow-hidden rounded-2xl bg-black border border-white/10 shadow-2xl shadow-black/50"
+      className={`group relative h-full w-full overflow-hidden bg-black ${
+        fullBleed
+          ? 'rounded-none border-0'
+          : 'rounded-2xl border border-white/10 shadow-2xl shadow-black/50'
+      }`}
     >
       {/* HLS & Direct MP4 Video */}
       {(channel.type === 'hls' || channel.type === 'video') && (
@@ -793,7 +803,7 @@ export default React.memo(function EntertainmentPlayer({
 
       {/* Live Channel Pill (top-left, subtle) */}
       <div
-        className={`pointer-events-none absolute top-3 left-3 flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 border border-white/10 transition-opacity duration-300 ${
+        className={`pointer-events-none absolute ${topBarClearance ? 'top-14' : 'top-3'} left-3 flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 border border-white/10 transition-opacity duration-300 ${
           hudVisible ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
         }`}
       >

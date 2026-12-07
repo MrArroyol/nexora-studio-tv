@@ -36,6 +36,12 @@ export const WALLPAPER_PRESETS = [
 
 export const LAYOUT_OPTIONS = [
   {
+    id: 'tv-only',
+    name: 'Solo TV (+ Cintillo Creativo)',
+    short: 'Solo TV',
+    desc: 'TV a pantalla completa con cintillo inferior e interludios creativos en miniatura (escena inicial)',
+  },
+  {
     id: 'l-bar',
     name: 'L-Bar Comercial',
     short: 'L-Bar',
@@ -60,12 +66,6 @@ export const LAYOUT_OPTIONS = [
     desc: 'TV a pantalla completa con cuadro promocional flotante en esquina',
   },
   {
-    id: 'tv-only',
-    name: 'Solo TV (+ Cintillo Creativo)',
-    short: 'Solo TV',
-    desc: 'TV a pantalla completa con cintillo inferior e interludios creativos en miniatura',
-  },
-  {
     id: 'promo-only',
     name: 'Solo Promocional',
     short: 'Solo Promo',
@@ -76,6 +76,19 @@ export const LAYOUT_OPTIONS = [
     name: 'Vista Nexora Home',
     short: 'Nexora Home',
     desc: 'Pantalla de inicio estilo Nexora con reloj grande, clima y dock',
+  },
+];
+
+export const TOP_BAR_STYLE_OPTIONS = [
+  {
+    id: 'cafe-minimal',
+    name: 'Cafetería Transparente (Básico)',
+    desc: 'Flotante, translúcida y minimalista: solo nombre/logo de marca, hora limpia y Ajustes discretos.',
+  },
+  {
+    id: 'studio-full',
+    name: 'Estudio Completo (Clásico)',
+    desc: 'Barra superior completa con botones rápidos de escena, audio, promo destacada, Wi-Fi y clima.',
   },
 ];
 
@@ -1464,7 +1477,7 @@ export const VERIFIED_MX_CHANNELS = [
 ];
 
 export const DEFAULT_CONFIG = {
-  version: 4,
+  version: 5,
   businessName: 'NEXORA STUDIO',
   tagline: 'Tu pantalla, tu espacio',
   city: 'Ciudad de México',
@@ -1492,10 +1505,11 @@ export const DEFAULT_CONFIG = {
   pauseBgVideoInSplit: true,
 
   // Layout & signage behavior
-  layout: 'l-bar',
+  layout: 'tv-only',
   splitRatio: 68,
   pipCorner: 'bottom-right',
   showTopBar: true,
+  topBarStyle: 'cafe-minimal', // 'cafe-minimal' (transparent modern café header) | 'studio-full' (classic full controls)
   showTicker: true,
   showTickerInTvOnly: true,
   tickerSpeed: 34,
@@ -1888,10 +1902,19 @@ export function loadConfig() {
       nextActiveChannelId = upgraded.activeChannelId;
     }
 
+    // v5 startup scene preference: upgrade legacy factory default 'l-bar' to 'tv-only' once;
+    // users can still switch back to any layout afterwards and it persists cleanly.
+    const nextLayout =
+      (!parsed.version || parsed.version < 5) && (!parsed.layout || parsed.layout === 'l-bar')
+        ? 'tv-only'
+        : parsed.layout || DEFAULT_CONFIG.layout;
+
     return {
       ...structuredClone(DEFAULT_CONFIG),
       ...parsed,
       version: DEFAULT_CONFIG.version,
+      layout: nextLayout,
+      topBarStyle: parsed.topBarStyle || DEFAULT_CONFIG.topBarStyle,
       channels: nextChannels,
       customM3uRepos: Array.isArray(parsed.customM3uRepos) ? parsed.customM3uRepos : [],
       activeChannelId: nextActiveChannelId || nextChannels[0]?.id || 'mx_imagen_tv',

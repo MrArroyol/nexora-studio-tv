@@ -4,6 +4,7 @@ import {
   CloudLightning,
   CloudRain,
   CloudSun,
+  Coffee,
   LayoutGrid,
   Megaphone,
   SlidersHorizontal,
@@ -35,6 +36,7 @@ export default React.memo(function TopNexoraBar({
   layout,
   audioMode,
   takeoverActive,
+  styleVariant = 'cafe-minimal',
   onCycleLayout,
   onCycleAudio,
   onTriggerTakeover,
@@ -42,8 +44,80 @@ export default React.memo(function TopNexoraBar({
 }) {
   const currentLayout = LAYOUT_OPTIONS.find((l) => l.id === layout) || LAYOUT_OPTIONS[0];
 
+  // MODERN TRANSPARENT MINIMALIST CAFÉ HEADER (default!)
+  if (styleVariant !== 'studio-full') {
+    return (
+      <header
+        data-topbar-style="cafe-minimal"
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 cafe-topbar-fade flex items-center justify-between gap-3 px-4 py-2.5 md:px-6 md:py-3"
+      >
+        {/* Left: Airy Transparent Brand Identity (Café aesthetic) */}
+        <div className="pointer-events-auto flex items-center gap-2.5 min-w-0">
+          {logoSrc ? (
+            <div className="flex items-center gap-2.5 rounded-full cafe-glass-chip px-3 py-1 min-w-0">
+              <img
+                src={logoSrc}
+                alt={businessName}
+                className="h-8 max-w-[140px] w-auto object-contain bg-transparent"
+              />
+              <span className="h-4 w-px bg-[#f5e6d0]/25 shrink-0" />
+              <span className="truncate text-[12px] sm:text-[13px] font-semibold uppercase tracking-[0.22em] text-[#fcf8f2] [text-shadow:0_1px_6px_rgba(0,0,0,0.65)]">
+                {businessName}
+              </span>
+              {weather?.temp !== undefined && (
+                <span className="hidden md:inline text-[11px] font-medium text-[#ebd4b1]/85 shrink-0">
+                  · {weather.temp}°
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2.5 rounded-full cafe-glass-chip px-3.5 py-1.5 min-w-0">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#e8c897]/15 border border-[#e8c897]/30 text-[#ebd0a6]">
+                <Coffee className="h-3.5 w-3.5" />
+              </span>
+              <span className="truncate text-[12px] sm:text-[13px] font-semibold uppercase tracking-[0.22em] text-[#fcf8f2] [text-shadow:0_1px_6px_rgba(0,0,0,0.65)]">
+                {businessName}
+              </span>
+              {weather?.temp !== undefined && (
+                <span className="hidden md:inline text-[11px] font-medium text-[#ebd4b1]/85 shrink-0">
+                  · {weather.temp}°
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Basic & Clean — Minimal Live Clock + Translucent Ajustes Pill */}
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          <div className="hidden sm:flex items-center rounded-full cafe-glass-chip px-3.5 py-1.5">
+            <LiveClockText
+              use24h={use24h}
+              showDate={false}
+              className="text-xs sm:text-[13px] font-medium tracking-[0.06em] text-[#fcf8f2]/92 [text-shadow:0_1px_4px_rgba(0,0,0,0.55)]"
+            />
+          </div>
+
+          <button
+            type="button"
+            data-topbar-settings-btn
+            onClick={onOpenControlCenter}
+            title="Abrir Centro de Control Nexora (tecla C)"
+            className="inline-flex items-center gap-1.5 rounded-full cafe-settings-pill px-3.5 py-1.5 text-xs font-medium tracking-wide transition"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[#ebd0a6]" />
+            <span>Ajustes</span>
+          </button>
+        </div>
+      </header>
+    );
+  }
+
+  // CLASSIC FULL STUDIO TOP BAR (optional)
   return (
-    <header className="flex min-h-14 w-full shrink-0 items-center justify-between gap-3 px-1">
+    <header
+      data-topbar-style="studio-full"
+      className="flex min-h-14 w-full shrink-0 items-center justify-between gap-3 px-1"
+    >
       {/* Left: Large Transparent Brand Logo + Live Weather */}
       <div className="flex items-center gap-3 min-w-0">
         {logoSrc ? (
@@ -138,6 +212,7 @@ export default React.memo(function TopNexoraBar({
 
         <button
           type="button"
+          data-topbar-settings-btn
           onClick={onOpenControlCenter}
           title="Abrir Centro de Control Nexora (tecla C)"
           className="inline-flex items-center gap-1.5 rounded-full bg-white text-slate-950 px-4 py-1.5 text-xs font-bold shadow-lg shadow-black/30 hover:bg-cyan-200 transition"

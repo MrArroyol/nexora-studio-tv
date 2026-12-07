@@ -764,6 +764,9 @@ export default function App() {
 
   const splitTvPct = Math.min(78, Math.max(55, Number(config.splitRatio) || 68));
   const splitPromoPct = 100 - splitTvPct;
+  const topBarStyle = config.topBarStyle || 'cafe-minimal';
+  const isCafeTopBar = Boolean(config.showTopBar && topBarStyle !== 'studio-full');
+  const isTvFullBleed = effectiveLayout === 'tv-only' && (isCafeTopBar || !config.showTopBar);
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#070b14] text-white">
@@ -807,15 +810,24 @@ export default function App() {
               setConfig((prev) => ({
                 ...prev,
                 activeChannelId: channelId,
-                layout: prev.layout === 'nexora-home' ? 'l-bar' : prev.layout,
+                layout: prev.layout === 'nexora-home' ? 'tv-only' : prev.layout,
               }))
             }
             onOpenControlCenter={handleOpenControlCenter}
             onOpenTab={(tab) => setStudioTab(tab)}
           />
         ) : (
-          <div className="flex h-full w-full flex-col gap-2.5 p-2.5 md:p-3.5">
-            {/* Compact Top Nexora Bar */}
+          <div
+            data-active-layout={effectiveLayout}
+            className={`flex h-full w-full flex-col ${
+              isTvFullBleed
+                ? 'gap-0 p-0'
+                : isCafeTopBar
+                  ? 'gap-2.5 px-2.5 pb-2.5 pt-14 md:px-3.5 md:pb-3.5 md:pt-14'
+                  : 'gap-2.5 p-2.5 md:p-3.5'
+            }`}
+          >
+            {/* Compact Top Nexora Bar (Minimal Transparent Café Header by default!) */}
             {config.showTopBar && (
               <TopNexoraBar
                 businessName={config.businessName}
@@ -826,6 +838,7 @@ export default function App() {
                 layout={config.layout}
                 audioMode={config.audioMode}
                 takeoverActive={takeoverActive}
+                styleVariant={topBarStyle}
                 onCycleLayout={cycleLayout}
                 onCycleAudio={cycleAudio}
                 onTriggerTakeover={() =>
@@ -839,10 +852,11 @@ export default function App() {
             {!config.showTopBar && (
               <button
                 type="button"
+                data-topbar-settings-btn
                 onClick={() => setControlOpen(true)}
-                className="fixed top-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full nexora-glass px-3.5 py-2 text-xs font-bold text-white opacity-60 hover:opacity-100 transition"
+                className="fixed top-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full cafe-settings-pill px-3.5 py-1.5 text-xs font-medium opacity-75 hover:opacity-100 transition"
               >
-                <SlidersHorizontal className="h-3.5 w-3.5 text-cyan-300" />
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[#ebd0a6]" />
                 <span>Ajustes</span>
               </button>
             )}
@@ -1025,6 +1039,8 @@ export default function App() {
                     logoOverlayPosition={config.logoOverlayPosition}
                     logoSizePx={config.logoSizePx}
                     logoOpacity={config.logoOpacity}
+                    topBarClearance={isCafeTopBar}
+                    fullBleed={isTvFullBleed}
                   />
                 </section>
               )}
@@ -1047,7 +1063,7 @@ export default function App() {
                     onOpenPromoManager={handleOpenPromos}
                     onToggleFullscreenPromo={() => {
                       if (takeoverActive) setTakeoverActive(false);
-                      else setConfig((p) => ({ ...p, layout: 'l-bar' }));
+                      else setConfig((p) => ({ ...p, layout: 'tv-only' }));
                     }}
                     onTogglePromoAudio={cycleAudio}
                   />
@@ -1317,7 +1333,7 @@ export default function App() {
             activeChannelId: channelId,
             layout:
               prev.layout === 'promo-only' || prev.layout === 'nexora-home'
-                ? 'l-bar'
+                ? 'tv-only'
                 : prev.layout,
           }))
         }
