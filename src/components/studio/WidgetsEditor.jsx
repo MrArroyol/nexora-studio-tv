@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -12,6 +12,7 @@ import {
   EyeOff,
   Images,
   Link2,
+  Maximize2,
   Plus,
   RefreshCw,
   Store,
@@ -19,6 +20,7 @@ import {
   Trash2,
   Upload,
   Usb,
+  X,
 } from 'lucide-react';
 import {
   CLOCK_WIDGET_STYLES,
@@ -34,6 +36,7 @@ import {
   downloadMediaToSystem,
   hasNativeUsbMediaBridge,
   isPromoSavedLocally,
+  resolveLocalPromoSource,
 } from '../../lib/promoOptimizer';
 import {
   buildUsbFingerprint,
@@ -68,6 +71,44 @@ export default function WidgetsEditor({ config, onChange, weather }) {
   const [usbSyncBusy, setUsbSyncBusy] = useState(false);
   const [downloadingId, setDownloadingId] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [galleryThumbMap, setGalleryThumbMap] = useState({});
+  const [galleryDimMap, setGalleryDimMap] = useState({});
+  const [previewItem, setPreviewItem] = useState(null);
+
+  // Allow Escape / Back to close only the enlarged image preview lightbox (not the whole StudioModal)
+  useEffect(() => {
+    if (!previewItem) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPreviewItem(null);
+      }
+    };
+    window.addEventListener('keydown', onKey, { capture: true });
+    return () => window.removeEventListener('keydown', onKey, { capture: true });
+  }, [previewItem]);
+
+  // Resolve local/remote image thumbnails so users can visually inspect every photo in the gallery list
+  useEffect(() => {
+    if (activeWidgetTab !== 'gallery') return undefined;
+    let active = true;
+    const list = config.galleryItems || [];
+    async function loadThumbs() {
+      const next = {};
+      for (const it of list) {
+        if (!it?.id) continue;
+        const res = await resolveLocalPromoSource(it).catch(() => ({ url: '' }));
+        if (!active) return;
+        if (res?.url) next[it.id] = res.url;
+      }
+      if (active) setGalleryThumbMap(next);
+    }
+    loadThumbs();
+    return () => {
+      active = false;
+    };
+  }, [activeWidgetTab, config.galleryItems]);
 
   const showMsg = (msg) => {
     setFeedback(msg);
@@ -1088,46 +1129,101 @@ export default function WidgetsEditor({ config, onChange, weather }) {
           }}
         />
 
-        {/* Gallery Items List (no inner overflow trap so TV remote D-Pad always scrolls cleanly to the very last button) */}
-        <div className="space-y-1.5" data-gallery-items-list>
+        {/* Gallery Items List with live visual thumbnails & expandable preview */}
+        <div className="space-y-2" data-gallery-items-list>
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span>Imágenes en la Galería ({(config.galleryItems || []).length})</span>
+            <span className="text-[10px] font-normal normal-case text-slate-400">
+              Toca una miniatura para verla en grande
+            </span>
+          </div>
+
           {(config.galleryItems || []).map((item, idx) => {
             const isLocal = isPromoSavedLocally(item);
             const isExternalHttp = Boolean(item.url && /^https?:\/\//i.test(item.url) && !isLocal);
+            const thumbUrl = galleryThumbMap[item.id] || '';
+            const dims = galleryDimMap[item.id];
             return (
               <div
                 key={item.id}
                 data-gallery-item-row={idx}
-                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 ${
                   item.enabled === false
                     ? 'border-white/5 bg-white/[0.02] opacity-55'
                     : 'border-white/10 bg-white/[0.04]'
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <p className="truncate text-xs font-semibold text-white">{item.title || 'Imagen'}</p>
-                    {isLocal ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2 py-0.5 text-[9px] font-bold text-emerald-200">
-                        <CheckCircle2 className="h-2.5 w-2.5" />
-                        <span>
-                          En sistema{item.localSizeBytes ? ` · ${formatBytes(item.localSizeBytes)}` : ''}
+                <div className="flex items-center gap-3 min-w-0">
+                  {/* Live Visual Thumbnail Preview (checkerboard preserves PNG transparency!) */}
+                  <button
+                    type="button"
+                    data-gallery-thumb-btn={item.id}
+                    onClick={() =>
+                      thumbUrl && setPreviewItem({ item, url: thumbUrl, dims: dims || null })
+                    }
+                    title={thumbUrl ? `Ver vista previa de ${item.title || 'imagen'}` : 'Cargando vista previa'}
+                    className="group relative alpha-checkerboard flex h-14 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/15 p-1 transition hover:border-emerald-400/70"
+                  >
+                    {thumbUrl ? (
+                      <>
+                        <img
+                          src={thumbUrl}
+                          alt={item.title || 'Vista previa'}
+                          loading="lazy"
+                          decoding="async"
+                          onLoad={(e) => {
+                            const nw = e.currentTarget.naturalWidth;
+                            const nh = e.currentTarget.naturalHeight;
+                            if (nw > 0 && nh > 0) {
+                              setGalleryDimMap((prev) =>
+                                prev[item.id]?.w === nw && prev[item.id]?.h === nh
+                                  ? prev
+                                  : { ...prev, [item.id]: { w: nw, h: nh } }
+                              );
+                            }
+                          }}
+                          className="max-h-full max-w-full object-contain bg-transparent"
+                        />
+                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 group-hover:opacity-100 transition">
+                          <Maximize2 className="h-3.5 w-3.5 text-white" />
                         </span>
-                      </span>
+                      </>
                     ) : (
-                      <span className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 text-[9px] font-bold text-amber-200">
-                        URL externa
-                      </span>
+                      <Images className="h-5 w-5 text-emerald-300/60" />
                     )}
+                  </button>
+
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <p className="truncate text-xs font-semibold text-white">{item.title || 'Imagen'}</p>
+                      {dims && (
+                        <span className="shrink-0 rounded-md bg-white/8 border border-white/10 px-1.5 py-0.5 text-[9px] font-mono text-slate-300">
+                          {dims.w}×{dims.h}
+                        </span>
+                      )}
+                      {isLocal ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2 py-0.5 text-[9px] font-bold text-emerald-200">
+                          <CheckCircle2 className="h-2.5 w-2.5" />
+                          <span>
+                            En sistema{item.localSizeBytes ? ` · ${formatBytes(item.localSizeBytes)}` : ''}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 text-[9px] font-bold text-amber-200">
+                          URL externa
+                        </span>
+                      )}
+                    </div>
+                    <p className="truncate text-[10px] text-slate-400 mt-0.5">
+                      {isLocal
+                        ? item.url?.startsWith('data:')
+                          ? 'Imagen integrada (local)'
+                          : item.usbSourcePath
+                            ? `USB sincronizada (${item.usbFileName || item.title}) · sin duplicados`
+                            : 'Imagen guardada permanentemente en el sistema (0 Wi-Fi)'
+                        : 'Imagen externa — guárdala en el sistema para evitar cortes'}
+                    </p>
                   </div>
-                  <p className="truncate text-[10px] text-slate-400">
-                    {isLocal
-                      ? item.url?.startsWith('data:')
-                        ? 'Imagen integrada (local)'
-                        : item.usbSourcePath
-                          ? `USB sincronizada (${item.usbFileName || item.title}) · sin duplicados`
-                          : 'Imagen guardada permanentemente en el sistema (0 Wi-Fi)'
-                      : 'Imagen externa — guárdala en el sistema para evitar cortes'}
-                  </p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {isExternalHttp && (
@@ -1185,6 +1281,64 @@ export default function WidgetsEditor({ config, onChange, weather }) {
             );
           })}
         </div>
+
+        {/* Full-Size Gallery Image Preview Lightbox */}
+        {previewItem && (
+          <div
+            data-tv-nav-scope="gallery-preview"
+            data-gallery-lightbox
+            onClick={() => setPreviewItem(null)}
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl nexora-glass border border-white/15 shadow-2xl"
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-white">
+                    {previewItem.item.title || 'Vista previa de imagen'}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {previewItem.dims ? `${previewItem.dims.w} × ${previewItem.dims.h} px` : 'Vista previa'}
+                    {previewItem.item.localSizeBytes
+                      ? ` · ${formatBytes(previewItem.item.localSizeBytes)}`
+                      : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = previewItem.item;
+                      setPreviewItem(null);
+                      removeGalleryItem(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 border border-rose-400/35 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/35 transition"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Eliminar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewItem(null)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-white/12 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 transition"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Cerrar</span>
+                  </button>
+                </div>
+              </div>
+              <div className="alpha-checkerboard flex flex-1 min-h-[260px] items-center justify-center p-5 overflow-hidden">
+                <img
+                  src={previewItem.url}
+                  alt={previewItem.item.title || 'Vista previa'}
+                  className="max-h-[64vh] max-w-full rounded-xl object-contain shadow-2xl"
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </section>
       )}
 
