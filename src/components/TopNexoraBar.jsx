@@ -9,6 +9,7 @@ import {
   Megaphone,
   SlidersHorizontal,
   Snowflake,
+  Sparkles,
   Sun,
   Volume2,
   VolumeX,
@@ -37,12 +38,18 @@ export default React.memo(function TopNexoraBar({
   audioMode,
   takeoverActive,
   styleVariant = 'cafe-minimal',
+  christmasModeEnabled = false,
+  christmasShowGreeting = true,
+  christmasGreetingText = '¡Feliz Navidad!',
   onCycleLayout,
   onCycleAudio,
   onTriggerTakeover,
   onOpenControlCenter,
 }) {
   const currentLayout = LAYOUT_OPTIONS.find((l) => l.id === layout) || LAYOUT_OPTIONS[0];
+
+  const showXmasGreeting = Boolean(christmasModeEnabled && christmasShowGreeting);
+  const greetingLabel = (christmasGreetingText || '¡Feliz Navidad!').trim() || '¡Feliz Navidad!';
 
   // MODERN TRANSPARENT MINIMALIST CAFÉ HEADER (default!)
   if (styleVariant !== 'studio-full') {
@@ -51,8 +58,8 @@ export default React.memo(function TopNexoraBar({
         data-topbar-style="cafe-minimal"
         className="pointer-events-none fixed inset-x-0 top-0 z-30 cafe-topbar-fade flex items-center justify-between gap-3 px-4 py-2.5 md:px-6 md:py-3"
       >
-        {/* Left: Airy Transparent Brand Identity (Café aesthetic) */}
-        <div className="pointer-events-auto flex items-center gap-2.5 min-w-0">
+        {/* Left: Airy Transparent Brand Identity (Café aesthetic + subtle Christmas accent when active) */}
+        <div className="pointer-events-auto flex items-center gap-2 min-w-0">
           {logoSrc ? (
             <div className="flex items-center gap-2.5 rounded-full cafe-glass-chip px-3 py-1 min-w-0">
               <img
@@ -72,7 +79,13 @@ export default React.memo(function TopNexoraBar({
             </div>
           ) : (
             <div className="flex items-center gap-2.5 rounded-full cafe-glass-chip px-3.5 py-1.5 min-w-0">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#e8c897]/15 border border-[#e8c897]/30 text-[#ebd0a6]">
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[#ebd0a6] ${
+                  christmasModeEnabled
+                    ? 'bg-amber-400/20 border-amber-300/45'
+                    : 'bg-[#e8c897]/15 border-[#e8c897]/30'
+                }`}
+              >
                 <Coffee className="h-3.5 w-3.5" />
               </span>
               <span className="truncate text-[12px] sm:text-[13px] font-semibold uppercase tracking-[0.22em] text-[#fcf8f2] [text-shadow:0_1px_6px_rgba(0,0,0,0.65)]">
@@ -83,6 +96,16 @@ export default React.memo(function TopNexoraBar({
                   · {weather.temp}°
                 </span>
               )}
+            </div>
+          )}
+
+          {showXmasGreeting && (
+            <div
+              data-christmas-greeting-pill
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full cafe-glass-chip border-amber-300/30 px-3 py-1.5 text-[11px] font-semibold tracking-wide text-[#fde6b8] shrink-0"
+            >
+              <Sparkles className="h-3 w-3 text-amber-300 shrink-0" />
+              <span>{greetingLabel}</span>
             </div>
           )}
         </div>

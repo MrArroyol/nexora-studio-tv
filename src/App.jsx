@@ -37,6 +37,7 @@ import NexoraHome from './components/NexoraHome';
 import ClockWidget from './components/ClockWidget';
 import GalleryWidget from './components/GalleryWidget';
 import SideOverlayLayer from './components/SideOverlayLayer';
+import ChristmasOverlay from './components/ChristmasOverlay';
 import {
   CalendarFortnightWidget,
   FortnightCampaignWidget,
@@ -839,6 +840,9 @@ export default function App() {
                 audioMode={config.audioMode}
                 takeoverActive={takeoverActive}
                 styleVariant={topBarStyle}
+                christmasModeEnabled={Boolean(config.christmasModeEnabled)}
+                christmasShowGreeting={config.christmasShowGreeting !== false}
+                christmasGreetingText={config.christmasGreetingText || '¡Feliz Navidad!'}
                 onCycleLayout={cycleLayout}
                 onCycleAudio={cycleAudio}
                 onTriggerTakeover={() =>
@@ -1176,6 +1180,15 @@ export default function App() {
               weather={weather}
               specialNote={config.scheduleWidgetSpecialNote}
               specialUntil={config.scheduleWidgetSpecialUntil}
+            />
+            {/* Special Christmas Edition Lightweight Overlay (Snowfall + Top Café Fairy Lights) */}
+            <ChristmasOverlay
+              enabled={Boolean(config.christmasModeEnabled)}
+              themeStyle={config.christmasThemeStyle || 'cafe-navidad'}
+              snowIntensity={config.christmasSnowIntensity || 'soft'}
+              showLights={config.christmasShowLights !== false}
+              showCornerDecor={config.christmasShowCornerDecor !== false}
+              performanceMode={effectivePerfMode}
             />
             {/* Frontmost Lateral Transparent Design Layer (z-[35], above video/promos/ticker) */}
             <SideOverlayLayer

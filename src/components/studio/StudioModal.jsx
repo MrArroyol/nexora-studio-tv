@@ -17,6 +17,7 @@ import {
   Package,
   Play,
   RotateCcw,
+  Snowflake,
   Sparkles,
   Tv,
   Upload,
@@ -58,10 +59,12 @@ import {
 import SourcesEditor from './SourcesEditor';
 import PromosEditor from './PromosEditor';
 import WidgetsEditor from './WidgetsEditor';
+import ChristmasEditor from './ChristmasEditor';
 import { focusFirstInScope, scrollAndFocusEdge } from '../../lib/tvRemoteNav';
 
 const TABS = [
   { id: 'layouts', label: 'Diseños', icon: LayoutGrid },
+  { id: 'christmas', label: 'Navidad (Especial)', icon: Snowflake, festive: true },
   { id: 'sources', label: 'Fuentes TV', icon: Tv },
   { id: 'promos', label: 'Promocionales', icon: Megaphone },
   { id: 'widgets', label: 'Widgets (5 disponibles)', icon: Clock },
@@ -385,11 +388,23 @@ export default function StudioModal({
                   onClick={() => onSelectTab(tab.id)}
                   className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition ${
                     active
-                      ? 'bg-cyan-400/20 border border-cyan-400/50 text-white'
-                      : 'text-slate-300 hover:bg-white/[0.06] hover:text-white border border-transparent'
+                      ? tab.festive
+                        ? 'bg-amber-400/20 border border-amber-300/60 text-amber-100'
+                        : 'bg-cyan-400/20 border border-cyan-400/50 text-white'
+                      : tab.festive
+                        ? 'text-amber-200 hover:bg-amber-400/12 border border-amber-400/25'
+                        : 'text-slate-300 hover:bg-white/[0.06] hover:text-white border border-transparent'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 ${active ? 'text-cyan-300' : 'text-slate-400'}`} />
+                  <Icon
+                    className={`h-4 w-4 ${
+                      tab.festive
+                        ? 'text-amber-300'
+                        : active
+                          ? 'text-cyan-300'
+                          : 'text-slate-400'
+                    }`}
+                  />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -572,6 +587,18 @@ export default function StudioModal({
                   </button>
                 </div>
               </div>
+            )}
+
+            {/* TAB: SPECIAL CHRISTMAS EDITION (VISUALS + YOUTUBE & AI CHANNELS) */}
+            {openTab === 'christmas' && (
+              <ChristmasEditor
+                config={config}
+                onChange={onChange}
+                onPlayChannel={(id) => {
+                  onPlayChannel(id);
+                  onClose();
+                }}
+              />
             )}
 
             {/* TAB: ENTERTAINMENT SOURCES */}

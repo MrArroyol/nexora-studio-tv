@@ -615,3 +615,55 @@ input[type="range"]:focus-visible {
 .perf-mode .samsung-sheen-bar {
   display: none !important;
 }
+
+/* Special Christmas Edition (Edición Especial Navidad) — Pure GPU transform/opacity animations
+   Ultra-lightweight on PC & Xiaomi Mi Box 3 (Mali-450 friendly!) */
+@keyframes xmas-snow-fall {
+  0% {
+    transform: translate3d(0, -8vh, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: var(--flake-opacity, 0.8);
+  }
+  50% {
+    transform: translate3d(var(--flake-drift, 18px), 50vh, 0);
+  }
+  92% {
+    opacity: var(--flake-opacity, 0.75);
+  }
+  100% {
+    transform: translate3d(calc(var(--flake-drift, 18px) * -0.6), 108vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes xmas-bulb-twinkle {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+}
+
+.xmas-snowflake {
+  position: absolute;
+  top: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  will-change: transform;
+  animation: xmas-snow-fall var(--flake-dur, 14s) linear var(--flake-delay, 0s) infinite;
+}
+
+.xmas-bulb {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xmas-bulb-twinkle var(--bulb-dur, 2.8s) ease-in-out var(--bulb-delay, 0s) infinite;
+}
+
+.perf-mode .xmas-snowflake {
+  box-shadow: none !important;
+}

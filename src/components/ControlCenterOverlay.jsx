@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   Megaphone,
   SlidersHorizontal,
+  Snowflake,
   Sparkles,
   Tv,
   Volume2,
@@ -38,9 +39,17 @@ export default function ControlCenterOverlay({
 
   const tiles = [
     {
+      id: 'christmas',
+      label: 'Edición Navidad',
+      sub: config.christmasModeEnabled ? 'Activa · 22 canales IA/YT' : 'Luces · Nieve · IA 4K',
+      icon: Snowflake,
+      action: () => onOpenStudioTab('christmas'),
+      festive: true,
+    },
+    {
       id: 'layouts',
       label: 'Diseño pantalla',
-      sub: 'Dividida · L-Bar · PiP',
+      sub: 'Solo TV · L-Bar · PiP',
       icon: LayoutGrid,
       action: () => onOpenStudioTab('layouts'),
       highlight: true,
@@ -176,16 +185,20 @@ export default function ControlCenterOverlay({
                 type="button"
                 onClick={tile.action}
                 className={`group flex items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition-all ${
-                  tile.highlight
-                    ? 'border-cyan-400/70 bg-cyan-400/12 hover:bg-cyan-400/20'
-                    : 'border-white/10 bg-white/[0.04] hover:border-cyan-300/50 hover:bg-white/10'
+                  tile.festive
+                    ? 'col-span-2 border-amber-300/75 bg-gradient-to-r from-amber-500/20 via-red-900/25 to-emerald-900/25 hover:from-amber-500/30 hover:to-emerald-800/35'
+                    : tile.highlight
+                      ? 'border-cyan-400/70 bg-cyan-400/12 hover:bg-cyan-400/20'
+                      : 'border-white/10 bg-white/[0.04] hover:border-cyan-300/50 hover:bg-white/10'
                 }`}
               >
                 <div
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                    tile.highlight
-                      ? 'bg-cyan-400/25 text-cyan-200'
-                      : 'bg-white/10 text-slate-100 group-hover:text-cyan-200'
+                    tile.festive
+                      ? 'bg-amber-400/25 text-amber-200'
+                      : tile.highlight
+                        ? 'bg-cyan-400/25 text-cyan-200'
+                        : 'bg-white/10 text-slate-100 group-hover:text-cyan-200'
                   }`}
                 >
                   <Icon className="h-4 w-4" />

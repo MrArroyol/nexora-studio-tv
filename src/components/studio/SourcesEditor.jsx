@@ -13,6 +13,7 @@ import {
   Plus,
   Radio,
   Search,
+  Snowflake,
   Sparkles,
   Trash2,
   Tv,
@@ -22,9 +23,11 @@ import {
 } from 'lucide-react';
 import {
   ANDROID_TV_APPS,
+  CHRISTMAS_ALL_CHANNELS,
   PUBLIC_M3U_REPOS,
   SOURCE_TYPE_META,
   VERIFIED_MX_CHANNELS,
+  mergeChristmasChannelsIntoList,
   upgradeChannelsToVerifiedPack,
 } from '../../data/defaults';
 import { detectSourceType, parseM3UPlaylist } from '../../lib/urlParsers';
@@ -476,6 +479,25 @@ export default function SourcesEditor({ config, onChange, onPlayChannel }) {
             <span>
               {catalogOpen ? 'Cerrar Repositorios' : 'Explorar Repos LATAM (6,000+)'}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const merged = mergeChristmasChannelsIntoList(config.channels);
+              onChange({ ...config, channels: merged.channels });
+              setSavedGroupFilter('Navidad con IA · Videos 4K');
+              setSavedSearch('');
+              showMsg(
+                merged.addedCount > 0
+                  ? `Pack Navidad listo: +${merged.addedCount} canales navideños (YouTube 24/7 + Videos IA 4K).`
+                  : `Mostrando los ${CHRISTMAS_ALL_CHANNELS.length} canales navideños (YouTube 24/7 + Videos IA 4K).`
+              );
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 border border-rose-400/45 px-3 py-2 text-xs font-bold text-rose-100 hover:bg-rose-500/30 transition"
+          >
+            <Snowflake className="h-3.5 w-3.5 text-amber-300" />
+            <span>Pack Navidad ({CHRISTMAS_ALL_CHANNELS.length} IA/YT)</span>
           </button>
 
           <button

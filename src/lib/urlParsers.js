@@ -33,6 +33,7 @@ export function parseYouTubeEmbed(
 
   let videoId = null;
   let playlistId = null;
+  let customVideoQueue = null;
   let channelId = null;
 
   // Bare 11-character YouTube video ID
@@ -51,6 +52,10 @@ export function parseYouTubeEmbed(
         playlistId = parsed.searchParams.get('list');
       } else if (host.includes('youtube.com') || host.includes('youtube-nocookie.com')) {
         playlistId = parsed.searchParams.get('list');
+        const plQueue = parsed.searchParams.get('playlist');
+        if (plQueue && plQueue.includes(',')) {
+          customVideoQueue = plQueue;
+        }
         const chanParam = parsed.searchParams.get('channel');
         if (parsed.pathname === '/embed/live_stream' && chanParam) {
           channelId = chanParam;
@@ -114,7 +119,10 @@ export function parseYouTubeEmbed(
     return `https://www.youtube.com/embed/videoseries?${params.toString()}`;
   }
 
-  if (playlistId) {
+  if (customVideoQueue) {
+    params.set('loop', '1');
+    params.set('playlist', customVideoQueue);
+  } else if (playlistId) {
     params.set('list', playlistId);
   } else {
     params.set('loop', '1');

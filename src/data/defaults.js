@@ -2,6 +2,7 @@ export const ACCENT_THEMES = {
   cyan: { label: 'Nexora Cian', hex: '#22d3ee', rgb: '34 211 238' },
   emerald: { label: 'Esmeralda', hex: '#34d399', rgb: '52 211 153' },
   amber: { label: 'Dorado Comercial', hex: '#fbbf24', rgb: '251 191 36' },
+  navidad: { label: 'Navidad Dorado', hex: '#f59e0b', rgb: '245 158 11' },
   rose: { label: 'Rubí Cine', hex: '#fb7185', rgb: '251 113 133' },
   violet: { label: 'Neón Violeta', hex: '#a78bfa', rgb: '167 139 250' },
 };
@@ -11,6 +12,16 @@ export const WALLPAPER_PRESETS = [
     id: 'alpine-dusk',
     name: 'Atardecer Alpino (Nexora)',
     css: 'radial-gradient(circle at 22% 24%, rgba(251, 146, 60, 0.34), transparent 46%), radial-gradient(circle at 80% 18%, rgba(56, 189, 248, 0.28), transparent 50%), linear-gradient(165deg, #0b1426 0%, #17253f 48%, #0a0f1d 100%)',
+  },
+  {
+    id: 'navidad-chimenea',
+    name: 'Navidad Cafetería (Chimenea y Oro)',
+    css: 'radial-gradient(circle at 22% 78%, rgba(245, 158, 11, 0.36), transparent 48%), radial-gradient(circle at 82% 20%, rgba(185, 28, 28, 0.28), transparent 46%), radial-gradient(circle at 52% 10%, rgba(22, 101, 52, 0.32), transparent 55%), linear-gradient(165deg, #160c08 0%, #24130d 50%, #0d1612 100%)',
+  },
+  {
+    id: 'noche-paz',
+    name: 'Noche de Paz (Invernal Azul)',
+    css: 'radial-gradient(circle at 50% 15%, rgba(186, 230, 253, 0.28), transparent 46%), radial-gradient(circle at 20% 80%, rgba(56, 189, 248, 0.24), transparent 52%), radial-gradient(circle at 85% 75%, rgba(251, 191, 36, 0.20), transparent 48%), linear-gradient(165deg, #061024 0%, #0e2240 52%, #050a16 100%)',
   },
   {
     id: 'midnight-ocean',
@@ -32,6 +43,47 @@ export const WALLPAPER_PRESETS = [
     name: 'Obsidiana Minimal',
     css: 'radial-gradient(circle at 50% 0%, rgba(148, 163, 184, 0.16), transparent 58%), linear-gradient(180deg, #090d16 0%, #05070d 100%)',
   },
+];
+
+export const CHRISTMAS_THEME_STYLES = [
+  {
+    id: 'cafe-navidad',
+    name: 'Cafetería Cálida (Oro & Pino)',
+    badge: 'Recomendado',
+    desc: 'Luces cálidas tipo cafetería europea, nieve suave y detalle dorado elegante.',
+  },
+  {
+    id: 'clasico-rojo',
+    name: 'Navidad Clásica (Rojo & Oro)',
+    badge: 'Festivo',
+    desc: 'Guirnalda luminosa roja, esmeralda y dorada con nieve y ramas invernales.',
+  },
+  {
+    id: 'villa-nevada',
+    name: 'Villa Nevada (Cristal Azul)',
+    badge: 'Invernal',
+    desc: 'Luces blanco-hielo, brillo escarchado sutil y copos de nieve cristalinos.',
+  },
+  {
+    id: 'minimal-nieve',
+    name: 'Solo Nieve Minimalista',
+    badge: 'Discreto',
+    desc: 'Únicamente nieve cayendo suavemente sobre el video, sin luces ni adornos extra.',
+  },
+];
+
+export const CHRISTMAS_SNOW_INTENSITY_OPTIONS = [
+  { id: 'off', label: 'Sin nieve' },
+  { id: 'soft', label: 'Suave' },
+  { id: 'normal', label: 'Navideño' },
+  { id: 'heavy', label: 'Intensa' },
+];
+
+export const CHRISTMAS_TICKER_MESSAGES = [
+  '🎄 ¡Feliz Navidad y Próspero Año Nuevo! Gracias por acompañarnos esta temporada',
+  '☕ Prueba nuestras bebidas calientes de temporada navideña · Chocolate, Chai y Latte Especial',
+  '✨ Disfruta nuestro ambiente navideño en pantalla · Pregunta por las promociones de diciembre',
+  '🎁 Comparte momentos especiales con nosotros · Wi-Fi gratuito disponible para clientes',
 ];
 
 export const LAYOUT_OPTIONS = [
@@ -1476,19 +1528,302 @@ export const VERIFIED_MX_CHANNELS = [
   },
 ];
 
+// === EDICIÓN ESPECIAL NAVIDAD · CANALES EN YOUTUBE VERIFICADOS EN VIVO ===
+export const CHRISTMAS_YOUTUBE_CHANNELS = [
+  {
+    id: 'xmas_yt_jazz_cafe_live',
+    name: 'Jazz Navideño Cafetería (EN VIVO 24/7 · 4K)',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=yPW39_DCITk',
+    accent: '#f59e0b',
+    logo: '',
+    desc: 'Transmisión continua 24/7 de jazz navideño suave y cafetería invernal 4K',
+    badge: 'EN VIVO 24/7',
+  },
+  {
+    id: 'xmas_yt_lofi_live',
+    name: 'Lo-Fi Navideño con Chimenea (EN VIVO 24/7)',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=BHnNoslqmeQ',
+    accent: '#f97316',
+    logo: '',
+    desc: 'Radio Lo-Fi festiva 24/7 con chimenea cálida para ambiente relajado',
+    badge: 'EN VIVO 24/7',
+  },
+  {
+    id: 'xmas_yt_villancicos_es',
+    name: '50 Mejores Villancicos en Español (2 Horas)',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=X3IeSYikUV0',
+    accent: '#ef4444',
+    logo: '',
+    desc: 'Compilación continua de clásicos navideños cantados en español',
+    badge: 'ESPAÑOL · 2H',
+  },
+  {
+    id: 'xmas_yt_musica_es',
+    name: 'Música Navideña Clásica en Español (2.5 Horas)',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=fIenGS9xOlM',
+    accent: '#dc2626',
+    logo: '',
+    desc: 'Cascabel, Noche de Paz y temas navideños tradicionales en español',
+    badge: 'ESPAÑOL · 2.5H',
+  },
+  {
+    id: 'xmas_yt_villancicos_fuentes',
+    name: 'Villancicos Tradicionales LATAM (Discos Fuentes)',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=ZHfeXMO-pUU',
+    accent: '#16a34a',
+    logo: '',
+    desc: 'Selección tradicional latinoamericana ideal para posadas y diciembre',
+    badge: 'LATAM',
+  },
+  {
+    id: 'xmas_yt_canticuentos',
+    name: 'Villancicos Familiares Animados (1 Hora)',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=JhfrZByjU78',
+    accent: '#22c55e',
+    logo: '',
+    desc: 'Mi Burrito Sabanero, Los Peces en el Río y clásicos animados en español',
+    badge: 'FAMILIAR',
+  },
+  {
+    id: 'xmas_yt_snowflake_cafe',
+    name: 'The Snowflake Café · Jazz y Chimenea 4K',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=Fq2gWRE4vi8',
+    accent: '#fbbf24',
+    logo: '',
+    desc: 'Cafetería navideña en 4K con jazz instrumental y fuego de chimenea',
+    badge: 'CAFÉ 4K',
+  },
+  {
+    id: 'xmas_yt_sepia_cabin',
+    name: 'Cabaña Nevada · Jazz y Fuego (Sepia Café)',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=ptczS2TJs98',
+    accent: '#d97706',
+    logo: '',
+    desc: 'Cabaña acogedora nevada con piano jazz suave y chimenea encendida',
+    badge: 'JAZZ CAFÉ',
+  },
+  {
+    id: 'xmas_yt_chimenea_3h',
+    name: 'Chimenea Navideña 4K · Fuego, Nieve y Música (3h)',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=P7ulGeiLvfc',
+    accent: '#ea580c',
+    logo: '',
+    desc: '3 horas de chimenea navideña en 4K con música instrumental tranquila',
+    badge: '4K · 3H',
+  },
+  {
+    id: 'xmas_yt_chimenea_lena',
+    name: 'Chimenea 4K Sonido Real de Leña (Sin Música)',
+    category: 'Navidad · YouTube 24/7 y Música',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=k7DcS4bj9FE',
+    accent: '#f59e0b',
+    logo: '',
+    desc: 'Solo fuego crepitante en 4K, ideal si ya tienes música ambiental en tu local',
+    badge: 'SOLO FUEGO',
+  },
+];
+
+// === EDICIÓN ESPECIAL NAVIDAD · CANALES DE VIDEO NAVIDEÑO CON IA (4K VERIFICADOS) ===
+export const CHRISTMAS_AI_CHANNELS = [
+  {
+    id: 'xmas_ai_cafe_fantasy',
+    name: 'IA · Cafetería Navideña Fantástica 4K (AI Fantasy)',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=HDdfa9uRZzs',
+    accent: '#f59e0b',
+    logo: '',
+    desc: 'Escena mágica generada con IA de cafetería invernal nevada en 4K',
+    badge: 'IA · CAFÉ 4K',
+  },
+  {
+    id: 'xmas_ai_cafe_8h',
+    name: 'IA · Café Navideño Ventana Nevada y Fuego (8h · 4K)',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=3gLoi03XlBU',
+    accent: '#eab308',
+    logo: '',
+    desc: '8 horas continuas de cafetería navideña visualizada con IA y sonido suave de café',
+    badge: 'IA · 8 HORAS',
+  },
+  {
+    id: 'xmas_ai_cafe_market',
+    name: 'IA · Cafetería con Vista al Mercado Navideño 4K',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=rUYoAeZl9Xo',
+    accent: '#fb923c',
+    logo: '',
+    desc: 'Ventanal de café con vista a un mercado navideño nevado europeo en 4K',
+    badge: 'IA · MERCADO',
+  },
+  {
+    id: 'xmas_ai_cafe_jazz',
+    name: 'IA · Café Nevado con Jazz Suave Navideño 4K',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=CWoYGRG-1CY',
+    accent: '#fbbf24',
+    logo: '',
+    desc: 'Estética IA cinematográfica de cafetería navideña acompañada de jazz instrumental',
+    badge: 'IA · JAZZ 4K',
+  },
+  {
+    id: 'xmas_ai_village_8h',
+    name: 'IA · Villa Navideña Mágica Nevada (8h · Fondo 4K)',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=ACcB6kSIWHE',
+    accent: '#38bdf8',
+    logo: '',
+    desc: 'Aldea navideña generada con IA con cabañas iluminadas y nevada continua de 8h',
+    badge: 'IA · 8 HORAS',
+  },
+  {
+    id: 'xmas_ai_village_3h',
+    name: 'IA · Aldea Navideña con Luces y Nieve 4K (3h)',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=7LKm72E6YmQ',
+    accent: '#60a5fa',
+    logo: '',
+    desc: 'Noche mágica en villa navideña iluminada generada con IA (3 horas 4K)',
+    badge: 'IA · VILLA 4K',
+  },
+  {
+    id: 'xmas_ai_wonderland',
+    name: 'IA · Winter Wonderland Cinematográfico 4K',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=iEsPSlrtTz0',
+    accent: '#a78bfa',
+    logo: '',
+    desc: 'Recorrido cinematográfico invernal hiperrealista creado con IA generativa',
+    badge: 'IA · CINEMA',
+  },
+  {
+    id: 'xmas_ai_cinema_marathon',
+    name: 'IA · Maratón Cine Fantástico Navideño 4K (6 Cortos)',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=QiDfStoCW_0&playlist=QiDfStoCW_0,XaS-LH5Lz5c,ndxCOYj4G30,l75nt2ZcgL8,gf8ZEO2x018,mGnkGF-QZFY',
+    accent: '#ec4899',
+    logo: '',
+    desc: 'Reproduce en bucle 6 cortometrajes navideños 4K creados con Midjourney, Veo e IA',
+    badge: 'IA · 6 CORTOS',
+  },
+  {
+    id: 'xmas_ai_wonderglass',
+    name: 'IA · Wonderglass — Corto Navideño 4K (AIris)',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=QiDfStoCW_0',
+    accent: '#c084fc',
+    logo: '',
+    desc: 'Cortometraje emotivo de fantasía navideña creado 100% con video IA en 4K',
+    badge: 'IA · CORTO 4K',
+  },
+  {
+    id: 'xmas_ai_santa_adventure',
+    name: 'IA · Aventura Global de Santa Claus (Cine IA 4K)',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=gf8ZEO2x018',
+    accent: '#ef4444',
+    logo: '',
+    desc: 'Corto cinematográfico IA 4K siguiendo a Santa Claus alrededor del mundo',
+    badge: 'IA · SANTA 4K',
+  },
+  {
+    id: 'xmas_ai_santa_kingdom',
+    name: 'IA · Santa y el Reino de Juguetes (Película IA)',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=eP5zQJZpv2g',
+    accent: '#22c55e',
+    logo: '',
+    desc: 'Película animada navideña hecha con IA ideal para familias y niños',
+    badge: 'IA · PELÍCULA',
+  },
+  {
+    id: 'xmas_ai_3d_wonderland',
+    name: 'IA / 3D · Mundo Mágico Navideño 4K HDR',
+    category: 'Navidad con IA · Videos 4K',
+    type: 'youtube',
+    url: 'https://www.youtube.com/watch?v=KyHK7jZF7lk',
+    accent: '#f43f5e',
+    logo: '',
+    desc: 'Viaje visual 3D/IA en 4K HDR lleno de árboles iluminados y magia navideña',
+    badge: 'IA · 4K HDR',
+  },
+];
+
+export const CHRISTMAS_ALL_CHANNELS = [
+  ...CHRISTMAS_AI_CHANNELS,
+  ...CHRISTMAS_YOUTUBE_CHANNELS,
+];
+
+// Append all 22 live-verified Christmas YouTube & AI channels into the built-in pack
+VERIFIED_MX_CHANNELS.push(...CHRISTMAS_ALL_CHANNELS);
+
+export function mergeChristmasChannelsIntoList(currentChannels = []) {
+  const existing = Array.isArray(currentChannels) ? [...currentChannels] : [];
+  const seenIds = new Set(existing.map((c) => c?.id).filter(Boolean));
+  const seenUrls = new Set(existing.map((c) => (c?.url || '').trim()).filter(Boolean));
+  let addedCount = 0;
+  for (const ch of CHRISTMAS_ALL_CHANNELS) {
+    const cleanUrl = (ch.url || '').trim();
+    if (seenIds.has(ch.id) || (cleanUrl && seenUrls.has(cleanUrl))) continue;
+    existing.push(structuredClone(ch));
+    seenIds.add(ch.id);
+    if (cleanUrl) seenUrls.add(cleanUrl);
+    addedCount += 1;
+  }
+  return { channels: existing, addedCount };
+}
+
 export const DEFAULT_CONFIG = {
-  version: 5,
+  version: 6,
   businessName: 'NEXORA STUDIO',
   tagline: 'Tu pantalla, tu espacio',
   city: 'Ciudad de México',
   wifiName: 'WiFi_Clientes_5G',
   wifiPassword: 'Bienvenido2026',
-  accent: 'cyan',
-  wallpaperId: 'alpine-dusk',
+  accent: 'navidad',
+  wallpaperId: 'navidad-chimenea',
   customWallpaperMediaId: '',
   customWallpaperUrl: '',
   logoMediaId: '',
   logoUrl: '',
+
+  // Special Christmas Edition (Edición Especial Navidad — toggleable anytime in 1 click!)
+  christmasModeEnabled: true,
+  christmasThemeStyle: 'cafe-navidad', // 'cafe-navidad' | 'clasico-rojo' | 'villa-nevada' | 'minimal-nieve'
+  christmasSnowIntensity: 'soft', // 'off' | 'soft' | 'normal' | 'heavy'
+  christmasShowLights: true,
+  christmasShowGreeting: true,
+  christmasGreetingText: '¡Feliz Navidad!',
+  christmasShowCornerDecor: true,
 
   // Large transparent watermark logo controls (so it stands out without blocking the video)
   logoOverlayEnabled: true,
@@ -1902,6 +2237,13 @@ export function loadConfig() {
       nextActiveChannelId = upgraded.activeChannelId;
     }
 
+    // v6 Special Christmas Edition: non-destructively append the 22 verified YouTube & AI Christmas channels
+    // so existing installs & themes immediately see them without losing any custom channels!
+    if (!parsed.version || parsed.version < 6) {
+      const mergedXmas = mergeChristmasChannelsIntoList(nextChannels);
+      nextChannels = mergedXmas.channels;
+    }
+
     // v5 startup scene preference: upgrade legacy factory default 'l-bar' to 'tv-only' once;
     // users can still switch back to any layout afterwards and it persists cleanly.
     const nextLayout =
@@ -1915,6 +2257,10 @@ export function loadConfig() {
       version: DEFAULT_CONFIG.version,
       layout: nextLayout,
       topBarStyle: parsed.topBarStyle || DEFAULT_CONFIG.topBarStyle,
+      christmasModeEnabled:
+        parsed.christmasModeEnabled !== undefined
+          ? Boolean(parsed.christmasModeEnabled)
+          : DEFAULT_CONFIG.christmasModeEnabled,
       channels: nextChannels,
       customM3uRepos: Array.isArray(parsed.customM3uRepos) ? parsed.customM3uRepos : [],
       activeChannelId: nextActiveChannelId || nextChannels[0]?.id || 'mx_imagen_tv',
